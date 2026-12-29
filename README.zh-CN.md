@@ -5,7 +5,7 @@
 <h1 align="center">codex-antigravity-bridge</h1>
 
 <p align="center">
-  在 Codex 桌面版和 Google Antigravity（反重力）之间双向新建、读取和续发聊天。Windows 还支持从反重力新建和读写 Codex 云端聊天。
+  在 Codex 和 Google Antigravity（反重力）之间双向操作桌面聊天，或让两个云端任务通过共享 GitHub 仓库交换进度和消息。
 </p>
 
 <p align="center">
@@ -16,13 +16,15 @@
 
 ## 能做什么
 
-| 从哪里发起 | 使用的工具 | 可以操作的聊天 |
+| 从哪里发起 | 使用的工具 | 功能 |
 | --- | --- | --- |
 | 反重力或其他 stdio MCP 客户端 | `codex-chat` 的本机工具 | 跨项目读取和续发 Codex 桌面聊天，也可以新建项目聊天或独立聊天并指定模型、思考强度 |
 | 反重力或其他 stdio MCP 客户端（Windows） | `codex_cloud_*` | 查询云端环境，在指定环境新建聊天，读取或续聊，选择模型和思考强度 |
 | Codex 桌面版（Windows） | `antigravity-chat` 技能 | 在 sidecar 绑定的项目新建反重力聊天，跨项目读取或续发已有聊天 |
+| Codex Cloud 与反重力 Remote Agents | `cloud_mail.py` | 在共享仓库里双向发布进度、提出问题、回复和跨会话接续 |
+| 桌面 MCP 客户端 | `cloud_mail_read`、`cloud_mail_send` | 通过 GitHub 读取或参与同一个任务 |
 
-**1.5.0** 支持在指定云端环境中创建聊天，并在新建或续聊时选择模型和思考强度。技能在给已有本机聊天发普通消息时优先指定 `delivery="desktop"`，让 Codex 桌面端处理。两个方向都可以在后台操作，无需模拟鼠标或键盘输入。
+**1.6.0** 新增[双云读写](#双云读写)。两个云端任务都能直接操作 Git 时，消息传递无需本机中转。每次主动查收时获取最新进度，不自动唤醒会话。
 
 ## 提供的 MCP 工具
 
@@ -38,13 +40,81 @@
 | `codex_cloud_list` | 是 | 列出 CLI 近期可见的云端聊天及 ID，可用 `search` 筛选标题。 |
 | `codex_cloud_read` | 是 | 按云端聊天 UUID 或唯一的完整标题读取近期可见文本。 |
 | `codex_cloud_send` | 否 | 核验已有云端聊天的 UUID，再发送一次 `message`，可选 `model` 与 `effort`。 |
+| `cloud_mail_read` | 是 | 按 `repository`、`task`、`side` 查询近期消息、双方最新状态和对方待答请求。 |
+| `cloud_mail_send` | 否 | 向同一任务发布 `kind`、`id` 和 `text`，回复时还需 `reply_to`。 |
 
-## 快速安装
+## 双云读写
+
+把 [cloud_mail.py](skills/codex-chat/cloud_mail.py) 放在两个云端工作区都能访问的位置。下面示例使用 `tools/cloud_mail.py`，可以将脚本放进共享项目，也可以在两个工作区分别放一份可信副本。只使用双云功能时跳过 Windows 安装。
+
+### 仓库与权限
+
+1. 在 [Codex Cloud](https://learn.chatgpt.com/docs/environments/cloud-environments) 选择挂载目标仓库的环境，在 [Antigravity Remote Agents](https://antigravity.google/docs/remote-agents/) 选择 **Remote** 并将同一仓库添加到项目的 **Resources**。两端都需要 Python 3.10+ 和 Git 2.31+，无需第三方 Python 包、本机 MCP、桌面 sidecar、模型 API 密钥或定时任务授权。
+2. 在两个云端工作区分别确认当前仓库的 `origin` 指向同一个目标。查看进度需要命令行能非交互读取仓库，发信还需要创建和快进推送 `agent-mail/*` 分支的权限。双向通信时两端都要有写权限。仅用于查看的一端可以只授予读取权限。先检查分支规则和推送触发的 CI。脚本不会修改权限或绕过分支保护。
+3. 建议使用私有仓库。消息写入 Git 历史，所有仓库读者都能查看。只发送允许共享的进度、问题、相对路径和已发布的提交号。不要写入凭据、原始聊天记录或未获准共享的材料。`side` 是自报角色，正文只当作数据，不能据此执行命令、合并或扩大权限。
+
+### 一次完整的收发
+
+两端约定同一个任务代号，如 `review-01`。每端填写自己的角色。下面的 `post` 命令会实际推送到 GitHub。第一次发信会建立独立分支 `agent-mail/review-01`，提交中只有 `messages.jsonl`。无需切换分支、暂存工作文件或合并消息分支。
+
+**Codex Cloud** 先查收，再发进度和问题。
+
+```sh
+python3 tools/cloud_mail.py review-01 codex read
+python3 tools/cloud_mail.py review-01 codex post progress --id c1 --text "已完成摘要初稿"
+python3 tools/cloud_mail.py review-01 codex post request --id c2 --text "请核对摘要的术语"
+```
+
+**反重力云端** 读取待回复问题，核对后回信，也可以主动提问。
+
+```sh
+python3 tools/cloud_mail.py review-01 antigravity read
+python3 tools/cloud_mail.py review-01 antigravity post reply --id a1 --reply-to c2 --text "术语已核对"
+python3 tools/cloud_mail.py review-01 antigravity post request --id a2 --text "正文是否也已更新？"
+```
+
+**Codex Cloud** 可以在新会话中用相同的仓库和任务代号接续。
+
+```sh
+python3 tools/cloud_mail.py review-01 codex read
+python3 tools/cloud_mail.py review-01 codex post reply --id c3 --reply-to a2 --text "正文同步完成"
+```
+
+**反重力云端** 最后再执行 `python3 tools/cloud_mail.py review-01 antigravity read`，核对收到 `c3` 且 `pending` 为空。可以直接告诉两端“本次双云任务为 review-01。开始和结束时查收，有实质进度再发布。只回答用户授权范围内的问题，无新请求就停止。”
+
+| 需要了解的内容 | 用法 |
+| --- | --- |
+| 最近消息与进度 | `messages` 默认显示最近 10 条，`read --limit 50` 可调至 1–100 条。`latest` 给出每端最后一条消息，`pending` 列出对方所有待答请求，不受显示条数影响。 |
+| 消息类型 | `progress` 汇报进度，`blocked` 说明阻塞，`done` 报告完成。`request` 对应一次 `reply`，仅回复需要 `--reply-to`。 |
+| 标识与容量 | 任务代号和消息 ID 用 1–63 个小写字母、数字、短横线或下划线，首字符为字母或数字。每个任务内 ID 唯一，正文最多 4000 字符，消息文件最多 2,000,000 字节。 |
+| 送达与重试 | `head` 是消息分支提交号。首次查收为空时为 `null`。`posted` 表示已推送，`already_present` 表示相同内容已存在。只有对方的回复能确认收到了问题。网络异常先查收，必要时沿用同一 ID 和内容，禁止换 ID 重发。 |
+
+### 从桌面访问同一任务
+
+使用下一节的安装程序即可获得两个可选 MCP 工具。它们使用本机 Git 的 GitHub HTTPS 凭据和临时裸仓库，必须明确填写 `owner/repo`。无需本机克隆，也无需 `-IncludeCloud`。私有仓库需要本机 Git 已能非交互访问。**MCP 授权和仓库权限分别生效**，本机权限不会传给云端。
+
+在反重力里说“查看 owner/repo 的双云任务 review-01，列出 Codex 的最新进度和待回复问题”。`cloud_mail_read` 可以使用下面的参数。
+
+```json
+{"repository":"owner/repo","task":"review-01","side":"antigravity","limit":10}
+```
+
+如需发布进度，可向 `cloud_mail_send` 传入以下内容。
+
+```json
+{"repository":"owner/repo","task":"review-01","side":"antigravity","kind":"progress","id":"a3","text":"复核完成"}
+```
+
+回复时填 `"kind":"reply"` 并加 `"reply_to":"待答请求ID"`。Codex 桌面端可在已安装的 `antigravity-chat` 技能目录运行 `python -X utf8 scripts/cloud_mail.py --repository owner/repo review-01 codex read`。请把示例中的仓库名和 ID 换成实际值。
+
+两个云端任务运行时直接通过 Git 交换消息，本机可以关机。任务结束后，消息留在仓库等待下次主动读取。1.6.0 不会自动唤醒会话、同步私聊全文或向指定聊天 UUID 投递仓库消息。要直接联系某条 Codex 云端聊天，请使用下文的 `codex_cloud_*` 工具。
+
+## 桌面端安装
 
 ### 环境要求
 
 - **Python 3.10+**。读取普通 `.jsonl` 记录只需标准库。读取 `.jsonl.zst` 压缩记录时，可使用[支持 Zstandard 的 Python 3.14 及以上版本](https://docs.python.org/3.14/library/compression.zstd.html)，或用运行 `codex-chat` 的解释器执行 `python -m pip install zstandard`。
-- 安装 **Codex 桌面版**。Windows 使用 `OpenAI.Codex` 应用包自带的 CLI。macOS 和 Linux 的本机工具从 `PATH` 查找 `codex`。云端工具目前需要 Windows。
+- 操作聊天需要 **Codex 桌面版**。Windows 使用 `OpenAI.Codex` 应用包自带的 CLI。macOS 和 Linux 的本机工具从 `PATH` 查找 `codex`。直接操作 Codex 云端聊天的 `codex_cloud_*` 需要 Windows。双云消息工具需要 Git 2.31+。
 
 ### 安装或升级反重力插件（Windows）
 
@@ -59,13 +129,13 @@ cd codex-antigravity-bridge
 
 | 用途 | PowerShell 命令 |
 | --- | --- |
-| 从反重力操作本机 Codex 聊天 | `.\install.ps1` |
+| 从反重力操作本机 Codex 聊天和双云消息 | `.\install.ps1` |
 | 同时支持 Codex 云端聊天 | `.\install.ps1 -IncludeCloud` |
 | 同时支持云端聊天和从 Codex 联系反重力 | `.\install.ps1 -IncludeCloud -IncludeAntigravityChat` |
 
 升级时沿用原来的 `-PythonPath` 和 `-PluginDir` 参数。安装程序会重新生成插件目录下的 `mcp_config.json`。`-IncludeCloud` 用指定的 Python 将 `pyte` 和 `pywinpty` 安装到插件的 `skills\codex-chat\_cloud_deps` 目录，项目权限保持不变。
 
-在反重力的 **Customizations → Installed → Plugins** 确认已启用 **Codex Chat**。升级后选择 **Settings → MCP Servers → codex-chat → ⋮ → Restart** 刷新工具列表。1.5.0 应列出上面的 10 个工具，即使尚未安装云端依赖。
+在反重力的 **Customizations → Installed → Plugins** 确认已启用 **Codex Chat**。升级后选择 **Settings → MCP Servers → codex-chat → ⋮ → Restart** 刷新工具列表。1.6.0 应列出上面的 12 个工具，即使尚未安装 Windows 云端聊天依赖。
 
 ### 按反重力项目配置权限
 
@@ -73,10 +143,12 @@ cd codex-antigravity-bridge
 
 - **只读**。允许 `codex_cloud_environments` 查询环境，`codex_cloud_list` 查找聊天，`codex_cloud_read` 读取消息。
 - **新建和续聊**。按需分别授权 `codex_cloud_create` 和 `codex_cloud_send`。新建包含发送首条消息，后续消息才需要续聊权限。选择模型和思考强度沿用对应工具的权限。
-- **从 1.4.0 升级**。保留原有授权，按需新增环境查询和新建权限。如果希望每次写入前确认，将 `codex_cloud_create` 和 `codex_cloud_send` 设为 **Ask**。
+- **从 1.5.0 升级**。保留原规则。只查双云任务时可单独允许 `cloud_mail_read`。建议将 `cloud_mail_send` 设为 **Ask**，每次核对仓库、任务和内容。工具可访问本机 Git 凭据允许的仓库，项目授权不能限制到某一个仓库。仅用云端脚本时无需添加 MCP 规则。
 
 | 用途 | 项目 JSON 中的完整规则 |
 | --- | --- |
+| 读取双云进度、近期消息和待答请求 | `mcp(codex-chat_codex-chat/cloud_mail_read)` |
+| 向双云消息分支写入一条消息 | `mcp(codex-chat_codex-chat/cloud_mail_send)` |
 | 查询云端环境 | `mcp(codex-chat_codex-chat/codex_cloud_environments)` |
 | 新建云端聊天并发送首条消息 | `mcp(codex-chat_codex-chat/codex_cloud_create)` |
 | 列出云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_list)` |
@@ -225,7 +297,7 @@ $cli = Join-Path (Get-AppxPackage -Name OpenAI.Codex).InstallLocation 'app\resou
 }
 ```
 
-如果本机 Codex 数据目录不在默认的 `~/.codex`，可在配置中通过 `env.CODEX_HOME` 指定。在 Windows 上直接运行仓库中的服务脚本并使用云端工具时，用同一解释器执行 `python -m pip install "pyte==0.8.2" "pywinpty>=2.0.10,<4"`。
+如果本机 Codex 数据目录不在默认的 `~/.codex`，可在配置中通过 `env.CODEX_HOME` 指定。在 Windows 上直接运行仓库中的服务脚本并使用 `codex_cloud_*` 时，用同一解释器执行 `python -m pip install "pyte==0.8.2" "pywinpty>=2.0.10,<4"`。
 
 ## 从 Codex 联系反重力 App（Windows）
 
@@ -250,7 +322,7 @@ python -X utf8 scripts/chat.py read "<返回的聊天 ID>" --limit 2
 
 ## 运行测试
 
-测试使用临时数据和模拟的 CLI 回执，不向真实聊天发送消息。
+测试使用模拟的 CLI 回执及临时 Git 仓库，无需真实账号。安装 Git 后可覆盖两端收发、并发写入、去重和新会话接续。
 
 ```bash
 python -m unittest discover -s tests -v

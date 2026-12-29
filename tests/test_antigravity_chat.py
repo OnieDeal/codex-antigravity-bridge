@@ -35,6 +35,8 @@ class AntigravityChatTests(unittest.TestCase):
         server.parent.mkdir()
         server.touch()
         skill = installer.install(self.root / "codex", config, server)
+        self.assertEqual((skill / "scripts/cloud_mail.py").read_bytes(),
+                         (installer.SOURCE.parent / "codex-chat/cloud_mail.py").read_bytes())
         first = prefs.read_bytes()
         installer.install(self.root / "codex", config, server)
         self.assertEqual(prefs.read_bytes(), first)

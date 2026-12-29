@@ -1,4 +1,4 @@
-"""Stdio MCP server for local Codex Desktop and Codex Cloud chats."""
+"""Stdio MCP server for Codex chats and shared GitHub task mail."""
 
 from __future__ import annotations
 
@@ -15,8 +15,9 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import history  # noqa: E402
 import cloud_chat  # noqa: E402
+import mail_tools  # noqa: E402
 
-SERVER_INFO = {"name": "codex-chat", "version": "1.5.0"}
+SERVER_INFO = {"name": "codex-chat", "version": "1.6.0"}
 SUPPORTED_PROTOCOL_VERSIONS = (
     "2025-11-25",
     "2025-06-18",
@@ -374,8 +375,10 @@ def handle_codex_create(args: dict[str, Any]) -> dict[str, Any]:
 
 
 TOOLS.extend(cloud_chat.TOOLS)
+TOOLS.extend(mail_tools.TOOLS)
 TOOL_HANDLERS = {
     **cloud_chat.HANDLERS,
+    **mail_tools.HANDLERS,
     "codex_create": handle_codex_create,
     "codex_projects": handle_codex_projects,
     "codex_list": handle_codex_list,
