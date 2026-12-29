@@ -5,7 +5,7 @@
 <h1 align="center">codex-antigravity-bridge</h1>
 
 <p align="center">
-  Create, read and continue chats between OpenAI Codex Desktop and Google Antigravity in the background. On Windows, reach existing Codex Cloud chats from Antigravity too.
+  Create, read and continue chats between OpenAI Codex Desktop and Google Antigravity in the background. On Windows, start and continue Codex Cloud chats from Antigravity too.
 </p>
 
 <p align="center">
@@ -19,10 +19,10 @@
 | Start in | Use | Target |
 | --- | --- | --- |
 | Antigravity or another stdio MCP client | Local `codex-chat` tools | Read and continue Codex Desktop chats across projects, or start a project or standalone chat with a model and reasoning effort |
-| Antigravity or another stdio MCP client on Windows | `codex_cloud_*` | Find, read and continue existing Codex Cloud chats with their current settings |
+| Antigravity or another stdio MCP client on Windows | `codex_cloud_*` | Choose a cloud environment, create, read and continue chats with optional model and reasoning effort |
 | Codex Desktop on Windows | `antigravity-chat` skill | Start an Antigravity chat in the sidecar's project, or read and continue chats across projects |
 
-**1.4.0** adds cloud tools and improves local follow-ups. The skill explicitly requests `delivery="desktop"` for routine local messages so Codex Desktop retains control. Both directions work in the background without taking over your mouse or keyboard.
+**1.5.0** adds cloud environment selection and model and reasoning controls for new and existing cloud chats. The skill explicitly requests `delivery="desktop"` for routine local messages so Codex Desktop retains control. Both directions work in the background without taking over your mouse or keyboard.
 
 ## Exposed MCP tools
 
@@ -33,9 +33,11 @@
 | `codex_read` | Yes | Read local messages by exact title or chat ID. Page back with `limit` and `before`. |
 | `codex_send` | No | Send a local follow-up once. Use `delivery` to choose how to deliver it. |
 | `codex_create` | No | Create a local chat with `title` and first `message`. Accepts one optional project selector, `model` and `effort`. |
+| `codex_cloud_environments` | Yes | Query the Desktop environment cache for names, full IDs and refresh time. Optional `search`. |
+| `codex_cloud_create` | No | Start a cloud chat with `environment` and `message`. Optional `model` and `effort`. |
 | `codex_cloud_list` | Yes | List recent Codex Cloud chats and IDs visible in the CLI picker. Filter titles with `search`. |
 | `codex_cloud_read` | Yes | Read recent visible text by cloud chat UUID or a unique exact title. |
-| `codex_cloud_send` | No | Verify an existing cloud chat UUID and send one `message`. |
+| `codex_cloud_send` | No | Verify an existing cloud chat UUID and send one `message` with optional `model` and `effort`. |
 
 ## Quick start
 
@@ -63,14 +65,20 @@ For an existing checkout, run `git pull --ff-only` on `main`. For both new insta
 
 Repeat any custom `-PythonPath` and `-PluginDir` arguments when upgrading. The installer regenerates the plugin's `mcp_config.json`. `-IncludeCloud` uses the selected Python interpreter to install `pyte` and `pywinpty` into `skills\codex-chat\_cloud_deps` inside the plugin directory. Project permissions stay unchanged.
 
-Find and enable **Codex Chat** under **Customizations → Installed → Plugins**. After an upgrade, use **Settings → MCP Servers → codex-chat → ⋮ → Restart** to refresh the tools. Version 1.4.0 lists all eight tools even if you have yet to install the cloud dependencies.
+Find and enable **Codex Chat** under **Customizations → Installed → Plugins**. After an upgrade, use **Settings → MCP Servers → codex-chat → ⋮ → Restart** to refresh the tools. Version 1.5.0 lists all ten tools even if you have yet to install the cloud dependencies.
 
 ### Configure permissions per Antigravity project
 
-Set permissions in **the Antigravity project making the call**. For read-only cloud access, allow `codex_cloud_list` and `codex_cloud_read`. Add `codex_cloud_send` separately if you want to send follow-ups. Local read, send and create permissions are also independent. Each rule controls access to a tool across the targets visible to the local installation or signed-in account. It does not restrict the tool to a single chat.
+Set permissions in **the Antigravity project making the call**. A tool grant covers all targets available to that tool. It cannot be scoped to a single environment or chat.
+
+- **Read-only access**. Allow `codex_cloud_environments` for environment lookup, `codex_cloud_list` for chat discovery and `codex_cloud_read` for messages.
+- **Creation and follow-ups**. Grant `codex_cloud_create` and `codex_cloud_send` independently. Creation includes the first message. Later messages require the send permission. Model and effort selection use the same permissions as the corresponding action.
+- **Upgrading from 1.4.0**. Keep existing rules and add environment lookup and creation as needed. Set `codex_cloud_create` and `codex_cloud_send` to **Ask** to confirm each write.
 
 | Action | Full rule for the project JSON file |
 | --- | --- |
+| List cloud environments | `mcp(codex-chat_codex-chat/codex_cloud_environments)` |
+| Start a cloud chat and send its first message | `mcp(codex-chat_codex-chat/codex_cloud_create)` |
 | List cloud chats | `mcp(codex-chat_codex-chat/codex_cloud_list)` |
 | Read a cloud chat | `mcp(codex-chat_codex-chat/codex_cloud_read)` |
 | Continue a cloud chat | `mcp(codex-chat_codex-chat/codex_cloud_send)` |
@@ -80,11 +88,12 @@ Set permissions in **the Antigravity project making the call**. For read-only cl
 | Continue a local chat | `mcp(codex-chat_codex-chat/codex_send)` |
 | Create a local chat and send its first message | `mcp(codex-chat_codex-chat/codex_create)` |
 
-- **In Antigravity**, select the calling project, open **Settings → Permissions → MCP tools**, choose **Allow** and enter just the text inside the parentheses, such as `codex-chat_codex-chat/codex_cloud_read`. Choose **Ask** for the send tool if you want to confirm individual messages. [Antigravity permission rules](https://antigravity.google/docs/permissions/)
-- **For manual configuration**, if `~/.gemini/config/projects/<project-id>.json` contains a `permissionGrants.permissionGrants.allow` array, append each required full rule as a string. Preserve existing entries and other settings. This example shows the array contents for automatic cloud lookup and reading only.
+- **In Antigravity**, select the calling project, open **Settings → Permissions → MCP tools**, choose **Allow** and enter just the text inside the parentheses, such as `codex-chat_codex-chat/codex_cloud_read`. [Antigravity permission rules](https://antigravity.google/docs/permissions/)
+- **For manual configuration**, if `~/.gemini/config/projects/<project-id>.json` contains a `permissionGrants.permissionGrants.allow` array, append each required full rule as a string. Preserve existing entries and other settings. This example allows just the three read-only cloud tools without prompting.
 
 ```json
 [
+  "mcp(codex-chat_codex-chat/codex_cloud_environments)",
   "mcp(codex-chat_codex-chat/codex_cloud_list)",
   "mcp(codex-chat_codex-chat/codex_cloud_read)"
 ]
@@ -94,18 +103,39 @@ If you see `user denied permission`, check the calling project, the actual MCP s
 
 ## Use Codex from Antigravity
 
-### Read and continue Codex Cloud chats in the background on Windows
+### Start, read and continue Codex Cloud chats in the background on Windows
 
-Sign in to Codex with the ChatGPT account that has access to the chat. No separate API key is required. Check the CLI used by the plugin with the commands below. Run `& $cli login` if signed out. Both help commands should list `--cloud`.
+The local Antigravity plugin runs the Codex CLI on your computer. Keep it online while using the bridge. [Antigravity Remote Agents](https://antigravity.google/docs/remote-agents/) do not automatically load locally installed plugins.
+
+Sign in to Codex with the ChatGPT account that has access to the chat. No separate API key is required. Check the CLI used by the plugin with the commands below. Run `& $cli login` if signed out. Check that `exec` lists `--cloud`, `--env`, `--model` and `--effort`, and both `resume` commands list `--cloud`.
 
 ```powershell
 $cli = Join-Path (Get-AppxPackage -Name OpenAI.Codex).InstallLocation 'app\resources\codex.exe'
 & $cli login status
+& $cli exec --help
 & $cli resume --help
 & $cli exec resume --help
 ```
 
-In Antigravity, ask “Read the last four messages in my Codex Cloud chat Manuscript review.” Once you have confirmed the recipient, ask “Send ‘Please check the abstract first’ to that cloud chat and check the reply.”
+#### Start in a saved environment
+
+Ask “List my Codex Cloud environments. Start a chat in Default environment using GPT-6.2 Astra with high reasoning effort and ask it to wait for my abstract.” Allow `codex_cloud_environments` for lookup and `codex_cloud_create` separately for creation. Pass `{}` for the full list or filter by a name or ID substring.
+
+```json
+{"search":"Default"}
+```
+
+Read `name` and `id` from the `environments` array. `refreshed_at` records the Desktop cache refresh time. Refresh Cloud environments in Desktop after switching accounts, if an entry is missing or if `refresh_failed` is `true`.
+
+Replace `environment` below with the full returned ID (including any prefix before `~`) or a unique exact name. Creation requires an explicit match. Use the returned chat `id` to check the first reply.
+
+```json
+{"environment":"asenvcfg_base","message":"Wait for my abstract","model":"gpt-6.2-astra","effort":"high"}
+```
+
+#### Read and continue a chat
+
+In Antigravity, ask “Read the last four messages in my Codex Cloud chat Manuscript review.” Once you have confirmed the recipient, ask “Use GPT-6.2 Sol with extra-high reasoning effort to send ‘Please check the abstract first’ to that cloud chat and check the reply.”
 
 1. Use `codex_cloud_list` to search recent titles by substring. Resolve duplicate titles before proceeding. If you know the full cloud chat UUID, go straight to the read step.
 
@@ -119,15 +149,21 @@ In Antigravity, ask “Read the last four messages in my Codex Cloud chat Manusc
    {"target":"11111111-2222-4333-8444-555555555555","limit":4}
    ```
 
-3. Only when asked to send, call `codex_cloud_send` once. It verifies the cloud chat UUID before sending the text via [Codex CLI cloud resume](https://github.com/openai/codex/pull/65586). The tool rejects titles, environment configuration IDs, local projects and `delivery` options. It never falls back to a local chat with the same title.
+3. Only when asked to send, call `codex_cloud_send` once. It verifies the cloud chat UUID. Without overrides it submits via [Codex CLI cloud resume](https://github.com/openai/codex/pull/65586). The tool rejects titles, environment configuration IDs, local projects and `delivery` options. It never falls back to a local chat with the same title.
 
    ```json
-   {"target":"11111111-2222-4333-8444-555555555555","message":"Please check the abstract first"}
+   {"target":"11111111-2222-4333-8444-555555555555","message":"Please check the abstract first","model":"gpt-6.2-sol","effort":"xhigh"}
    ```
 
-4. Repeat step 2 to check the reply. `completed` means the turn finished. `started` means it began. After `unknown`, `failed` or a timeout, check the original chat for the user message, the reply and any pending approvals before considering another send.
+4. Repeat step 2 to check the reply. `submitted` means the terminal showed the submission. `completed` means the turn finished. `started` means it began. After `unknown`, `failed` or a timeout, check the original chat for the user message, the reply and any pending approvals before considering another send.
 
-Cloud list and read accept a `limit` of 1–30, default 10. The plugin reads the CLI picker and transcript in a private terminal. The picker covers a subset of recent chats. Long messages may be clipped and tool activity may appear. Cloud tools currently have no `before` pagination, chat creation, model override or reasoning effort override.
+Cloud list and read accept a `limit` of 1–30, default 10. The plugin reads the CLI picker and transcript in a private terminal. The picker covers a subset of recent chats. Long messages may be clipped and tool activity may appear. Cloud reads have no `before` pagination.
+
+Both creation and follow-ups accept optional `model` and `effort` values supported by the account and model. When you request a change, the bridge checks the `/model` settings and sends plain text in the same private terminal. This requires an idle chat. Pending approvals, command text or a long draft that cannot be verified can prevent submission.
+
+**Checking the model and effort**. The receipt fields `requested_model` and `requested_effort` describe the request. `model_status` reports the CLI status line. During 1.5.0 testing, the CLI displayed `xhigh` while the Desktop thread summary showed `medium` for the same chat. These fields alone cannot establish which effort the service used for each turn.
+
+If the status line is missing when opening a chat, the plugin reconnects once before entering any input. It never retries creation or sending automatically. If creation returns no chat ID, check recent chats with `codex_cloud_list` before trying again.
 
 ### Read local chats across projects
 

@@ -265,7 +265,7 @@ def worker(control, project, thread_id=None, submission_id=None, **kwargs):
     reported = False
     try:
         server.rpc("initialize", {
-            "clientInfo": {"name": "antigravity_codex_chat", "version": "1.4.0"},
+            "clientInfo": {"name": "antigravity_codex_chat", "version": "1.5.0"},
             "capabilities": {"experimentalApi": True},
         })
         server.send({"method": "initialized"})

@@ -5,7 +5,7 @@
 <h1 align="center">codex-antigravity-bridge</h1>
 
 <p align="center">
-  在 Codex 桌面版和 Google Antigravity（反重力）之间双向新建、读取和续发聊天。Windows 还支持从反重力读写已有的 Codex 云端聊天。
+  在 Codex 桌面版和 Google Antigravity（反重力）之间双向新建、读取和续发聊天。Windows 还支持从反重力新建和读写 Codex 云端聊天。
 </p>
 
 <p align="center">
@@ -19,10 +19,10 @@
 | 从哪里发起 | 使用的工具 | 可以操作的聊天 |
 | --- | --- | --- |
 | 反重力或其他 stdio MCP 客户端 | `codex-chat` 的本机工具 | 跨项目读取和续发 Codex 桌面聊天，也可以新建项目聊天或独立聊天并指定模型、思考强度 |
-| 反重力或其他 stdio MCP 客户端（Windows） | `codex_cloud_*` | 查找、读取和续发已有的 Codex 云端聊天，沿用原聊天设置 |
+| 反重力或其他 stdio MCP 客户端（Windows） | `codex_cloud_*` | 查询云端环境，在指定环境新建聊天，读取或续聊，选择模型和思考强度 |
 | Codex 桌面版（Windows） | `antigravity-chat` 技能 | 在 sidecar 绑定的项目新建反重力聊天，跨项目读取或续发已有聊天 |
 
-**1.4.0** 增加了云端聊天工具，也改进了本机续发。技能在给已有本机聊天发普通消息时优先指定 `delivery="desktop"`，让 Codex 桌面端处理。两个方向都可以在后台操作，无需模拟鼠标或键盘输入。
+**1.5.0** 支持在指定云端环境中创建聊天，并在新建或续聊时选择模型和思考强度。技能在给已有本机聊天发普通消息时优先指定 `delivery="desktop"`，让 Codex 桌面端处理。两个方向都可以在后台操作，无需模拟鼠标或键盘输入。
 
 ## 提供的 MCP 工具
 
@@ -33,9 +33,11 @@
 | `codex_read` | 是 | 按完整标题或聊天 ID 读取本机消息，支持 `limit` 和 `before` 翻页。 |
 | `codex_send` | 否 | 给已有本机聊天发送一条消息，用 `delivery` 选择投递方式。 |
 | `codex_create` | 否 | 用 `title` 和首条 `message` 新建本机聊天，可指定项目、`model` 和 `effort`。 |
+| `codex_cloud_environments` | 是 | 在桌面版缓存中查询已保存的环境名称、完整 ID 和刷新时间，可传 `search`。 |
+| `codex_cloud_create` | 否 | 指定 `environment` 和 `message` 新建聊天，可选 `model` 与 `effort`。 |
 | `codex_cloud_list` | 是 | 列出 CLI 近期可见的云端聊天及 ID，可用 `search` 筛选标题。 |
 | `codex_cloud_read` | 是 | 按云端聊天 UUID 或唯一的完整标题读取近期可见文本。 |
-| `codex_cloud_send` | 否 | 核验已有云端聊天的 UUID，再发送一次 `message`。 |
+| `codex_cloud_send` | 否 | 核验已有云端聊天的 UUID，再发送一次 `message`，可选 `model` 与 `effort`。 |
 
 ## 快速安装
 
@@ -63,14 +65,20 @@ cd codex-antigravity-bridge
 
 升级时沿用原来的 `-PythonPath` 和 `-PluginDir` 参数。安装程序会重新生成插件目录下的 `mcp_config.json`。`-IncludeCloud` 用指定的 Python 将 `pyte` 和 `pywinpty` 安装到插件的 `skills\codex-chat\_cloud_deps` 目录，项目权限保持不变。
 
-在反重力的 **Customizations → Installed → Plugins** 确认已启用 **Codex Chat**。升级后选择 **Settings → MCP Servers → codex-chat → ⋮ → Restart** 刷新工具列表。1.4.0 应列出上面的 8 个工具，即使尚未安装云端依赖。
+在反重力的 **Customizations → Installed → Plugins** 确认已启用 **Codex Chat**。升级后选择 **Settings → MCP Servers → codex-chat → ⋮ → Restart** 刷新工具列表。1.5.0 应列出上面的 10 个工具，即使尚未安装云端依赖。
 
 ### 按反重力项目配置权限
 
-在**发起调用的反重力项目**中配置权限。只读云端聊天时，只需允许 `codex_cloud_list` 和 `codex_cloud_read`。需要续发时，再单独允许 `codex_cloud_send`。本机读取、发送和新建也各自授权。允许某个工具后，该项目可用它访问当前账号或本机可见的目标，规则不会把访问范围限定到某一条聊天。
+在**发起调用的反重力项目**中按工具授权。权限对该工具能访问的所有目标生效，无法限制到单个环境或聊天。
+
+- **只读**。允许 `codex_cloud_environments` 查询环境，`codex_cloud_list` 查找聊天，`codex_cloud_read` 读取消息。
+- **新建和续聊**。按需分别授权 `codex_cloud_create` 和 `codex_cloud_send`。新建包含发送首条消息，后续消息才需要续聊权限。选择模型和思考强度沿用对应工具的权限。
+- **从 1.4.0 升级**。保留原有授权，按需新增环境查询和新建权限。如果希望每次写入前确认，将 `codex_cloud_create` 和 `codex_cloud_send` 设为 **Ask**。
 
 | 用途 | 项目 JSON 中的完整规则 |
 | --- | --- |
+| 查询云端环境 | `mcp(codex-chat_codex-chat/codex_cloud_environments)` |
+| 新建云端聊天并发送首条消息 | `mcp(codex-chat_codex-chat/codex_cloud_create)` |
 | 列出云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_list)` |
 | 读取云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_read)` |
 | 续发云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_send)` |
@@ -80,11 +88,12 @@ cd codex-antigravity-bridge
 | 续发本机聊天 | `mcp(codex-chat_codex-chat/codex_send)` |
 | 新建本机聊天并发送首条消息 | `mcp(codex-chat_codex-chat/codex_create)` |
 
-- **在反重力界面配置**。选中目标项目，在 **Settings → Permissions → MCP tools** 选择 **Allow**，只填表格中括号里的部分，例如 `codex-chat_codex-chat/codex_cloud_read`。希望每次发送都先确认时，将发送工具设为 **Ask**。[反重力权限说明](https://antigravity.google/docs/permissions/)
-- **手动配置项目文件**。如果 `~/.gemini/config/projects/<项目ID>.json` 已有 `permissionGrants.permissionGrants.allow` 数组，把所需的完整规则逐条作为字符串追加，保留其他设置。下例展示仅自动允许云端查找和读取时的数组内容。
+- **在反重力界面配置**。选中目标项目，在 **Settings → Permissions → MCP tools** 选择 **Allow**，只填表格中括号里的部分，例如 `codex-chat_codex-chat/codex_cloud_read`。[反重力权限说明](https://antigravity.google/docs/permissions/)
+- **手动配置项目文件**。如果 `~/.gemini/config/projects/<项目ID>.json` 已有 `permissionGrants.permissionGrants.allow` 数组，把所需的完整规则逐条作为字符串追加，保留其他设置。下例仅自动允许三项云端只读操作。
 
 ```json
 [
+  "mcp(codex-chat_codex-chat/codex_cloud_environments)",
   "mcp(codex-chat_codex-chat/codex_cloud_list)",
   "mcp(codex-chat_codex-chat/codex_cloud_read)"
 ]
@@ -94,18 +103,39 @@ cd codex-antigravity-bridge
 
 ## 从反重力操作 Codex
 
-### 在后台读取和续发 Codex 云端聊天（Windows）
+### 在后台新建、读取和续发 Codex 云端聊天（Windows）
 
-用有权访问目标聊天的 ChatGPT 账号登录 Codex。无需另配 API 密钥。用下面的命令检查插件实际使用的 CLI。若尚未登录，运行 `& $cli login`。两条帮助命令都应列出 `--cloud`。
+这里由本机运行的反重力插件调用 Codex CLI。使用期间请保持电脑在线。反重力远程 Agent 不会自动加载本机插件。[Google Remote Agents 说明](https://antigravity.google/docs/remote-agents/)
+
+用有权访问目标聊天的 ChatGPT 账号登录 Codex。无需另配 API 密钥。用下面的命令检查插件实际使用的 CLI。若尚未登录，运行 `& $cli login`。检查 `exec` 是否列出 `--cloud`、`--env`、`--model` 和 `--effort`，两条 `resume` 帮助中是否有 `--cloud`。
 
 ```powershell
 $cli = Join-Path (Get-AppxPackage -Name OpenAI.Codex).InstallLocation 'app\resources\codex.exe'
 & $cli login status
+& $cli exec --help
 & $cli resume --help
 & $cli exec resume --help
 ```
 
-可以在反重力里说“读取 Codex 云端《论文审阅》的最近四条消息”。确认目标后再说“给这条云端聊天发送‘请先检查摘要’，然后读回回复”。
+#### 指定环境新建
+
+可以说“列出我的 Codex 云端环境，在 Default environment 新建聊天，用 GPT-6.2 Astra 高档，第一条消息发‘请等我提供摘要’”。先允许 `codex_cloud_environments` 查询环境，需要新建时再授权 `codex_cloud_create`。查询全部环境传 `{}`，按名称或 ID 片段筛选可使用下面的参数。
+
+```json
+{"search":"Default"}
+```
+
+从 `environments` 数组读取 `name` 和 `id`。`refreshed_at` 是桌面版缓存的刷新时间。切换账号、缺少环境或 `refresh_failed` 为 `true` 时，先在 Codex 桌面版刷新环境列表。
+
+新建参数示例如下。把 `environment` 替换成查询结果里的完整 ID（保留 `~` 前的部分）或唯一完整名称。工具不会自动选择其他环境。用返回的聊天 `id` 读回首轮。
+
+```json
+{"environment":"asenvcfg_base","message":"请等我提供摘要","model":"gpt-6.2-astra","effort":"high"}
+```
+
+#### 读取和续聊
+
+可以在反重力里说“读取 Codex 云端《论文审阅》的最近四条消息”。确认目标后再说“用 GPT-6.2 Sol 极高档给这条云端聊天发送‘请先检查摘要’，然后读回回复”。
 
 1. 用 `codex_cloud_list` 按标题片段查找。重名时先确认目标。已知完整的云端聊天 UUID 时可以直接读取。
 
@@ -119,15 +149,21 @@ $cli = Join-Path (Get-AppxPackage -Name OpenAI.Codex).InstallLocation 'app\resou
    {"target":"11111111-2222-4333-8444-555555555555","limit":4}
    ```
 
-3. 仅在需要发送时调用一次 `codex_cloud_send`。插件先核对云端聊天 UUID，再通过 [Codex CLI 云端续聊](https://github.com/openai/codex/pull/65586) 发送正文。发送工具不接受标题、环境配置 ID、本机项目或 `delivery`，也不会改投同名本机聊天。
+3. 仅在需要发送时调用一次 `codex_cloud_send`。插件先核对云端聊天 UUID。未指定模型和强度时，通过 [Codex CLI 云端续聊](https://github.com/openai/codex/pull/65586) 发送正文。发送工具不接受标题、环境配置 ID、本机项目或 `delivery`，也不会改投同名本机聊天。
 
    ```json
-   {"target":"11111111-2222-4333-8444-555555555555","message":"请先检查摘要"}
+   {"target":"11111111-2222-4333-8444-555555555555","message":"请先检查摘要","model":"gpt-6.2-sol","effort":"xhigh"}
    ```
 
-4. 再用步骤 2 的参数读回原聊天。`completed` 表示该轮已结束，`started` 表示已经开始。收到 `unknown`、`failed` 或超时提示时，先检查原聊天中的用户消息、回复和待审批操作，避免重复投递。
+4. 再用步骤 2 的参数读回原聊天。`submitted` 表示终端显示已提交，`completed` 表示该轮已结束，`started` 表示已经开始。收到 `unknown`、`failed` 或超时提示时，先检查原聊天中的用户消息、回复和待审批操作，避免重复投递。
 
-云端列表和读取的 `limit` 默认为 10，范围为 1–30。插件在隐藏终端中读取 CLI 选择器和聊天画面，列表只覆盖近期可见的聊天。长消息可能被截断，返回文本可能包含工具活动。云端暂不支持用 `before` 翻页、新建聊天或切换模型和思考强度。
+云端列表和读取的 `limit` 默认为 10，范围为 1–30。插件在隐藏终端中读取 CLI 选择器和聊天画面，列表只覆盖近期可见的聊天。长消息可能被截断，返回文本可能包含工具活动。云端暂不支持用 `before` 翻页。
+
+新建与续聊均可按需传 `model` 或 `effort`。可用档位取决于账号和模型。带选项续聊时，插件在独立隐藏终端用 `/model` 核对设置并提交普通文本，要求原聊天空闲。遇到工具审批、命令文本或无法核对的长草稿时会停止。
+
+**核对模型和思考强度**。回执中的 `requested_model` 和 `requested_effort` 是请求值，`model_status` 记录 CLI 状态栏显示的设置。1.5.0 测试中，同一聊天的 CLI 显示 `xhigh`，桌面端摘要显示 `medium`。仅凭这些字段无法确认服务端每一轮实际使用的思考强度。
+
+打开聊天时，如果没有读到状态栏，插件会在输入前重连一次。新建和发送都不会自动重试。如果新建没有返回聊天 ID，先用 `codex_cloud_list` 查找近期聊天，避免重复新建。
 
 ### 跨项目读取本机聊天
 
