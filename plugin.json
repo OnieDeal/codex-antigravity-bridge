@@ -1,10 +1,11 @@
 {
   "name": "codex-chat",
   "displayName": "Codex Chat",
-  "description": "Create, read and continue local and cloud Codex chats. Select a saved cloud environment, model and reasoning effort.",
+  "description": "Create, read and continue Codex chats. Exchange progress and requests between Codex Cloud and Antigravity via a shared GitHub repository.",
   "logo": "assets/logo.svg",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "suggestedPrompts": [
+    "Check the shared GitHub task mailbox for progress and requests from Codex Cloud",
     "List my saved Codex Cloud environments so I can choose where to start a chat",
     "Create a named chat in my Codex Desktop project and send the first message",
     "List all local Codex Desktop projects",

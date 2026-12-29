@@ -59,6 +59,8 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\mcp_server.py") -
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\create_chat.py") -Destination (Join-Path $PluginDir "skills\codex-chat\create_chat.py") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\delivery.py") -Destination (Join-Path $PluginDir "skills\codex-chat\delivery.py") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\cloud_chat.py") -Destination (Join-Path $PluginDir "skills\codex-chat\cloud_chat.py") -Force
+Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\cloud_mail.py") -Destination (Join-Path $PluginDir "skills\codex-chat\cloud_mail.py") -Force
+Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\mail_tools.py") -Destination (Join-Path $PluginDir "skills\codex-chat\mail_tools.py") -Force
 
 $ServerScript = Join-Path $PluginDir "skills\codex-chat\mcp_server.py"
 $McpConfig = @{

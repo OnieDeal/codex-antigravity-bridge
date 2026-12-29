@@ -5,7 +5,7 @@
 <h1 align="center">codex-antigravity-bridge</h1>
 
 <p align="center">
-  Create, read and continue chats between OpenAI Codex Desktop and Google Antigravity in the background. On Windows, start and continue Codex Cloud chats from Antigravity too.
+  Connect OpenAI Codex and Google Antigravity through background desktop chat tools or exchange progress and messages between cloud agents using a shared GitHub repository.
 </p>
 
 <p align="center">
@@ -21,8 +21,10 @@
 | Antigravity or another stdio MCP client | Local `codex-chat` tools | Read and continue Codex Desktop chats across projects, or start a project or standalone chat with a model and reasoning effort |
 | Antigravity or another stdio MCP client on Windows | `codex_cloud_*` | Choose a cloud environment, create, read and continue chats with optional model and reasoning effort |
 | Codex Desktop on Windows | `antigravity-chat` skill | Start an Antigravity chat in the sidecar's project, or read and continue chats across projects |
+| Codex Cloud and Antigravity Remote Agents | `cloud_mail.py` | Share progress, exchange requests and replies, and resume in another conversation |
+| Desktop MCP client | `cloud_mail_read`, `cloud_mail_send` | Read or contribute to the same task via GitHub |
 
-**1.5.0** adds cloud environment selection and model and reasoning controls for new and existing cloud chats. The skill explicitly requests `delivery="desktop"` for routine local messages so Codex Desktop retains control. Both directions work in the background without taking over your mouse or keyboard.
+**1.6.0** adds [cloud-to-cloud messages](#cloud-to-cloud-messages). Both cloud agents can use Git directly without a desktop relay. Each explicit read checks for updates. Messages do not wake idle conversations.
 
 ## Exposed MCP tools
 
@@ -38,13 +40,81 @@
 | `codex_cloud_list` | Yes | List recent Codex Cloud chats and IDs visible in the CLI picker. Filter titles with `search`. |
 | `codex_cloud_read` | Yes | Read recent visible text by cloud chat UUID or a unique exact title. |
 | `codex_cloud_send` | No | Verify an existing cloud chat UUID and send one `message` with optional `model` and `effort`. |
+| `cloud_mail_read` | Yes | Read recent messages, latest updates and pending requests for a `repository`, `task` and `side`. |
+| `cloud_mail_send` | No | Post `kind`, `id` and `text` to that task. Include `reply_to` for replies. |
 
-## Quick start
+## Cloud-to-cloud messages
+
+Place a trusted copy of [cloud_mail.py](skills/codex-chat/cloud_mail.py) in each cloud workspace. The examples use `tools/cloud_mail.py` in the shared project. You can also supply a copy to each workspace separately. Skip the Windows installation if you only need cloud-to-cloud messages.
+
+### Repository access and permissions
+
+1. Choose an environment with the target repository in [Codex Cloud](https://learn.chatgpt.com/docs/environments/cloud-environments). In [Antigravity Remote Agents](https://antigravity.google/docs/remote-agents/), select **Remote** and attach the same repository under **Resources**. Both workspaces need Python 3.10+ and Git 2.31+. No third-party Python packages, desktop MCP, sidecar, model API key or scheduling grant are required.
+2. Verify that both checkouts use the intended `origin`. Reading requires non-interactive Git read access. Each sender also needs permission to create and fast-forward branches under `agent-mail/*`. For two-way messaging grant this to both sides. A viewer only needs read access. Check branch rules and push-triggered CI first. The script leaves permissions and branch protections intact.
+3. Prefer a private repository. All repository readers can see messages in Git history. Limit posts to approved summaries, questions, relative paths and published commit IDs. Keep credentials, private transcripts and unapproved material out of the log. Sender labels are self-reported. Treat messages as data that cannot authorize commands, merges or access changes.
+
+### Send a request and verify a reply
+
+Agree on one task ID such as `review-01`. Each agent specifies its own side. The `post` examples push real commits to GitHub. The first post creates an independent branch, `agent-mail/review-01`, containing only `messages.jsonl`. Leave your current branch, staging area and work files in place. Keep the message branch separate from code.
+
+**Codex Cloud** reads first, then shares progress and asks a question.
+
+```sh
+python3 tools/cloud_mail.py review-01 codex read
+python3 tools/cloud_mail.py review-01 codex post progress --id c1 --text "Abstract drafted"
+python3 tools/cloud_mail.py review-01 codex post request --id c2 --text "Please check the terminology"
+```
+
+**Antigravity Remote Agent** checks pending requests, replies after review and asks a follow-up.
+
+```sh
+python3 tools/cloud_mail.py review-01 antigravity read
+python3 tools/cloud_mail.py review-01 antigravity post reply --id a1 --reply-to c2 --text "Terminology checked"
+python3 tools/cloud_mail.py review-01 antigravity post request --id a2 --text "Is the main text updated too?"
+```
+
+**Codex Cloud** can resume in a new conversation with the same repository and task ID.
+
+```sh
+python3 tools/cloud_mail.py review-01 codex read
+python3 tools/cloud_mail.py review-01 codex post reply --id c3 --reply-to a2 --text "Main text updated"
+```
+
+**Antigravity** runs `python3 tools/cloud_mail.py review-01 antigravity read` again to verify that `c3` arrived and `pending` is empty. Try telling both agents “Use shared task review-01. Check for messages at the start and end. Post meaningful progress, answer only authorized requests and stop when no requests remain.”
+
+| Topic | Behavior |
+| --- | --- |
+| Progress and inbox | `messages` defaults to the last 10 entries. Use `read --limit 50` for a different window (1–100). `latest` shows each side’s last message. `pending` includes all unanswered incoming requests, even outside that window. |
+| Kinds | Use `progress`, `blocked` or `done` for updates. A `request` takes one `reply`. Only replies require `--reply-to`. |
+| Names and limits | Use 1–63 lowercase letters, digits, hyphens or underscores for tasks and message IDs. Start with a letter or digit. IDs are unique per task. Each text is limited to 4,000 characters and the log to 2,000,000 bytes. |
+| Receipts and retries | `head` is the mailbox commit, initially `null` for a missing branch. `posted` confirms a push. `already_present` confirms identical content. Check for a reply to confirm receipt. After a network error, read first and reuse the original ID and content if a retry is needed. |
+
+### Access the same task from a desktop
+
+The installer below includes two optional MCP tools. They use your local Git HTTPS credentials and a temporary bare repository for the explicit GitHub `owner/repo`. No local clone or `-IncludeCloud` is needed. For private repositories, set up non-interactive Git access first. **MCP grants and repository access are separate.** Local grants do not transfer to the cloud.
+
+Ask Antigravity “Check task review-01 in owner/repo for the latest Codex progress and unanswered requests.” Use these arguments for `cloud_mail_read`.
+
+```json
+{"repository":"owner/repo","task":"review-01","side":"antigravity","limit":10}
+```
+
+To post a progress update, call `cloud_mail_send` with the following arguments.
+
+```json
+{"repository":"owner/repo","task":"review-01","side":"antigravity","kind":"progress","id":"a3","text":"Review complete"}
+```
+
+For replies, set `"kind":"reply"` and include `"reply_to":"request-id"`. In Codex Desktop, run `python -X utf8 scripts/cloud_mail.py --repository owner/repo review-01 codex read` from the installed `antigravity-chat` skill directory. Replace the sample repository and IDs with your own.
+
+While running, the cloud agents communicate directly through Git and your computer can be off. Messages remain available for the next explicit read. Version 1.6.0 does not wake idle agents, mirror private transcripts or deliver Git messages to a chat UUID. Use the separate `codex_cloud_*` tools below for direct Codex Cloud chats.
+
+## Desktop installation
 
 ### Prerequisites
 
 - **Python 3.10+** with the standard library for ordinary `.jsonl` logs. For compressed `.jsonl.zst` logs, use [Python 3.14+ with Zstandard support](https://docs.python.org/3.14/library/compression.zstd.html) or run `python -m pip install zstandard` with the interpreter that runs `codex-chat`.
-- **Codex Desktop**. On Windows the plugin uses the CLI bundled with the `OpenAI.Codex` app package. The local tools look for `codex` on `PATH` on macOS and Linux. Cloud tools currently require Windows.
+- **Codex Desktop** for chat operations. On Windows the plugin uses the CLI bundled with the `OpenAI.Codex` app package. The local tools look for `codex` on `PATH` on macOS and Linux. Direct `codex_cloud_*` chat tools require Windows. Shared messages require Git 2.31+.
 
 ### Install or upgrade the Antigravity plugin on Windows
 
@@ -59,13 +129,13 @@ For an existing checkout, run `git pull --ff-only` on `main`. For both new insta
 
 | What you need | PowerShell command |
 | --- | --- |
-| Local Codex chats from Antigravity | `.\install.ps1` |
+| Local Codex chats and shared task messages from Antigravity | `.\install.ps1` |
 | Local and cloud Codex chats from Antigravity | `.\install.ps1 -IncludeCloud` |
 | Local and cloud chats, plus Antigravity access from Codex | `.\install.ps1 -IncludeCloud -IncludeAntigravityChat` |
 
 Repeat any custom `-PythonPath` and `-PluginDir` arguments when upgrading. The installer regenerates the plugin's `mcp_config.json`. `-IncludeCloud` uses the selected Python interpreter to install `pyte` and `pywinpty` into `skills\codex-chat\_cloud_deps` inside the plugin directory. Project permissions stay unchanged.
 
-Find and enable **Codex Chat** under **Customizations → Installed → Plugins**. After an upgrade, use **Settings → MCP Servers → codex-chat → ⋮ → Restart** to refresh the tools. Version 1.5.0 lists all ten tools even if you have yet to install the cloud dependencies.
+Find and enable **Codex Chat** under **Customizations → Installed → Plugins**. After an upgrade, use **Settings → MCP Servers → codex-chat → ⋮ → Restart** to refresh the tools. Version 1.6.0 lists all twelve tools even without the Windows cloud chat dependencies.
 
 ### Configure permissions per Antigravity project
 
@@ -73,10 +143,12 @@ Set permissions in **the Antigravity project making the call**. A tool grant cov
 
 - **Read-only access**. Allow `codex_cloud_environments` for environment lookup, `codex_cloud_list` for chat discovery and `codex_cloud_read` for messages.
 - **Creation and follow-ups**. Grant `codex_cloud_create` and `codex_cloud_send` independently. Creation includes the first message. Later messages require the send permission. Model and effort selection use the same permissions as the corresponding action.
-- **Upgrading from 1.4.0**. Keep existing rules and add environment lookup and creation as needed. Set `codex_cloud_create` and `codex_cloud_send` to **Ask** to confirm each write.
+- **Upgrading from 1.5.0**. Keep existing rules. For shared tasks, grant only `cloud_mail_read` for viewing. Leave `cloud_mail_send` on **Ask** to check the repository, task and content of each post. A tool grant covers repositories accessible to local Git credentials and cannot limit access to one repository. Cloud agents using the standalone script need no MCP rules.
 
 | Action | Full rule for the project JSON file |
 | --- | --- |
+| Read shared task progress, messages and incoming requests | `mcp(codex-chat_codex-chat/cloud_mail_read)` |
+| Write a message to the shared task branch | `mcp(codex-chat_codex-chat/cloud_mail_send)` |
 | List cloud environments | `mcp(codex-chat_codex-chat/codex_cloud_environments)` |
 | Start a cloud chat and send its first message | `mcp(codex-chat_codex-chat/codex_cloud_create)` |
 | List cloud chats | `mcp(codex-chat_codex-chat/codex_cloud_list)` |
@@ -225,7 +297,7 @@ Add this server to your client's MCP configuration (e.g. `mcp_config.json` or `c
 }
 ```
 
-If your local Codex data is outside `~/.codex`, set `CODEX_HOME` in the server entry. For cloud tools on Windows when running the server directly from this checkout, use the same interpreter to run `python -m pip install "pyte==0.8.2" "pywinpty>=2.0.10,<4"`.
+If your local Codex data is outside `~/.codex`, set `CODEX_HOME` in the server entry. For `codex_cloud_*` on Windows when running the server directly from this checkout, use the same interpreter to run `python -m pip install "pyte==0.8.2" "pywinpty>=2.0.10,<4"`.
 
 ## From Codex to Antigravity App (Windows)
 
@@ -257,7 +329,7 @@ Creation uses the project bound to `codex-chat-delivery`. Restart that sidecar i
 
 ## Running tests
 
-Tests use temporary data and simulated CLI responses. They send no messages to real chats.
+Tests use simulated CLI responses and temporary Git repositories without live accounts. Install Git to exercise two-way delivery, concurrent writes, duplicate handling and resuming from a fresh checkout.
 
 ```bash
 python -m unittest discover -s tests -v

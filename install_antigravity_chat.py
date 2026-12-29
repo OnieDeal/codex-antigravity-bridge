@@ -51,6 +51,7 @@ def install(codex_home, config_dir, language_server):
     }
     for relative in ("scripts/chat.py", "SKILL.md"):
         write_file(skill / relative, (SOURCE / relative).read_bytes())
+    write_file(skill / "scripts/cloud_mail.py", (SOURCE.parent / "codex-chat/cloud_mail.py").read_bytes())
     write_file(config_dir / "sidecars" / SIDECAR / "sidecar.json", json_bytes(definition))
     current = config.read_bytes() if config.is_file() else None
     if current != original:
