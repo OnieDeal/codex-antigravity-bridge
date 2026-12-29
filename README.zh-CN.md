@@ -5,7 +5,7 @@
 <h1 align="center">codex-antigravity-bridge</h1>
 
 <p align="center">
-  在 OpenAI Codex 桌面版和 Google Antigravity App 之间后台新建聊天、指定模型、读取对话和发送消息。
+  在 Codex 桌面版和 Google Antigravity（反重力）之间双向新建、读取和续发聊天。Windows 还支持从反重力读写已有的 Codex 云端聊天。
 </p>
 
 <p align="center">
@@ -14,93 +14,164 @@
 
 ---
 
-## 为什么做这个工具
+## 能做什么
 
-大多数社区 `codex-mcp` 封装都是通过 `codex exec` 启动全新的无头命令行会话，你在 Codex 桌面端窗口里看不到上下文，也很难随时接管。
+| 从哪里发起 | 使用的工具 | 可以操作的聊天 |
+| --- | --- | --- |
+| 反重力或其他 stdio MCP 客户端 | `codex-chat` 的本机工具 | 跨项目读取和续发 Codex 桌面聊天，也可以新建项目聊天或独立聊天并指定模型、思考强度 |
+| 反重力或其他 stdio MCP 客户端（Windows） | `codex_cloud_*` | 查找、读取和续发已有的 Codex 云端聊天，沿用原聊天设置 |
+| Codex 桌面版（Windows） | `antigravity-chat` 技能 | 在 sidecar 绑定的项目新建反重力聊天，跨项目读取或续发已有聊天 |
 
-| 从哪里发起 | 使用的工具 | 可以联系的对话 |
-|---|---|---|
-| Antigravity 或其他 stdio MCP 客户端 | `codex-chat` MCP 工具 | 新建 Codex 项目聊天或独立聊天，读取或联系已有聊天 |
-| Codex 桌面版 | `antigravity-chat` 技能 | 在 sidecar 绑定项目新建 App 聊天，跨项目读取或联系已有聊天 |
-
-`codex-chat` 通过本机 Codex App Server 创建桌面聊天并启动首轮，可指定模型和思考强度。
-
-- **只读读取桌面端本地状态**：以只读模式查询 `~/.codex/state_5.sqlite` 和 `~/.codex/sessions/*.jsonl`，支持列出已登记项目、按标题搜索聊天以及向上翻页读取历史消息。
-- **直接往桌面端现有对话入队续聊**：调用 Codex 桌面版自带的 `codex queue --thread <id> --message=... --resume`，把任务直接排进已有线程，桌面端实时可见完整回复，人机可随时接力。
-- **分段聊天记录**。按 Codex 保存的分界点合并原始记录和当前分段，向前翻页可读到分段前的消息，已撤销的内容会被排除。
-- **权限按工具配置**。可只在需要操作 Codex 的反重力项目中允许新建聊天。
+**1.4.0** 增加了云端聊天工具，也改进了本机续发。技能在给已有本机聊天发普通消息时优先指定 `delivery="desktop"`，让 Codex 桌面端处理。两个方向都可以在后台操作，无需模拟鼠标或键盘输入。
 
 ## 提供的 MCP 工具
 
 | 工具名 | 只读 | 功能说明 |
 | --- | :---: | --- |
-| `codex_projects` | 是 | 列出本机 Codex 桌面版已登记的项目名称与根目录路径（支持 `search` 过滤）。 |
-| `codex_list` | 是 | 列出或搜索指定项目的聊天列表（传 `project` 绝对路径或 `project_name`）。 |
-| `codex_read` | 是 | 按完整标题或线程 ID 读取最近消息，支持 `limit` 与 `before` 翻页。 |
-| `codex_send` | 否 | 向指定已有聊天发送消息并入队，返回回执（`receipt`）与唤醒警告（`warning`）。 |
-| `codex_create` | 否 | 用 `title` 和首条 `message` 新建聊天。可选 `project` 或 `project_name`，以及 `model`、`effort`。 |
+| `codex_projects` | 是 | 列出本机已登记的 Codex 项目和根目录，可用 `search` 过滤。 |
+| `codex_list` | 是 | 列出指定本机项目的聊天，可用 `search` 搜索标题。 |
+| `codex_read` | 是 | 按完整标题或聊天 ID 读取本机消息，支持 `limit` 和 `before` 翻页。 |
+| `codex_send` | 否 | 给已有本机聊天发送一条消息，用 `delivery` 选择投递方式。 |
+| `codex_create` | 否 | 用 `title` 和首条 `message` 新建本机聊天，可指定项目、`model` 和 `effort`。 |
+| `codex_cloud_list` | 是 | 列出 CLI 近期可见的云端聊天及 ID，可用 `search` 筛选标题。 |
+| `codex_cloud_read` | 是 | 按云端聊天 UUID 或唯一的完整标题读取近期可见文本。 |
+| `codex_cloud_send` | 否 | 核验已有云端聊天的 UUID，再发送一次 `message`。 |
 
 ## 快速安装
 
 ### 环境要求
 
-- **Python 3.10+**。普通 `.jsonl` 记录只需标准库。读取 `.jsonl.zst` 压缩记录时，可使用[支持 Zstandard 的 Python 3.14 及以上版本](https://docs.python.org/3.14/library/compression.zstd.html)，或用运行 `codex-chat` 的解释器执行 `python -m pip install zstandard`。
-- 已安装本机 **OpenAI Codex Desktop**（主要在 Windows `OpenAI.Codex` 桌面版测试；macOS/Linux 会自动回退查找 `PATH` 中的 `codex`）
+- **Python 3.10+**。读取普通 `.jsonl` 记录只需标准库。读取 `.jsonl.zst` 压缩记录时，可使用[支持 Zstandard 的 Python 3.14 及以上版本](https://docs.python.org/3.14/library/compression.zstd.html)，或用运行 `codex-chat` 的解释器执行 `python -m pip install zstandard`。
+- 安装 **Codex 桌面版**。Windows 使用 `OpenAI.Codex` 应用包自带的 CLI。macOS 和 Linux 的本机工具从 `PATH` 查找 `codex`。云端工具目前需要 Windows。
 
-### 方式一：安装为 Google Antigravity 全局插件（Windows）
+### 安装或升级反重力插件（Windows）
+
+首次安装时，先在 PowerShell 中克隆仓库并进入目录。
 
 ```powershell
-git clone https://github.com/Nianjia-Yang/codex-antigravity-bridge.git
+git clone https://github.com/OnieDeal/codex-antigravity-bridge.git
 cd codex-antigravity-bridge
-.\install.ps1
 ```
 
-如果使用 Anaconda 或自定义 Python 环境，建议显式传入解释器绝对路径：
+已有仓库时，在 `main` 分支运行 `git pull --ff-only`。首次安装和升级都需要按用途选择一条命令，将插件复制到反重力。
+
+| 用途 | PowerShell 命令 |
+| --- | --- |
+| 从反重力操作本机 Codex 聊天 | `.\install.ps1` |
+| 同时支持 Codex 云端聊天 | `.\install.ps1 -IncludeCloud` |
+| 同时支持云端聊天和从 Codex 联系反重力 | `.\install.ps1 -IncludeCloud -IncludeAntigravityChat` |
+
+升级时沿用原来的 `-PythonPath` 和 `-PluginDir` 参数。安装程序会重新生成插件目录下的 `mcp_config.json`。`-IncludeCloud` 用指定的 Python 将 `pyte` 和 `pywinpty` 安装到插件的 `skills\codex-chat\_cloud_deps` 目录，项目权限保持不变。
+
+在反重力的 **Customizations → Installed → Plugins** 确认已启用 **Codex Chat**。升级后选择 **Settings → MCP Servers → codex-chat → ⋮ → Restart** 刷新工具列表。1.4.0 应列出上面的 8 个工具，即使尚未安装云端依赖。
+
+### 按反重力项目配置权限
+
+在**发起调用的反重力项目**中配置权限。只读云端聊天时，只需允许 `codex_cloud_list` 和 `codex_cloud_read`。需要续发时，再单独允许 `codex_cloud_send`。本机读取、发送和新建也各自授权。允许某个工具后，该项目可用它访问当前账号或本机可见的目标，规则不会把访问范围限定到某一条聊天。
+
+| 用途 | 项目 JSON 中的完整规则 |
+| --- | --- |
+| 列出云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_list)` |
+| 读取云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_read)` |
+| 续发云端聊天 | `mcp(codex-chat_codex-chat/codex_cloud_send)` |
+| 列出本机项目 | `mcp(codex-chat_codex-chat/codex_projects)` |
+| 列出本机聊天 | `mcp(codex-chat_codex-chat/codex_list)` |
+| 读取本机聊天 | `mcp(codex-chat_codex-chat/codex_read)` |
+| 续发本机聊天 | `mcp(codex-chat_codex-chat/codex_send)` |
+| 新建本机聊天并发送首条消息 | `mcp(codex-chat_codex-chat/codex_create)` |
+
+- **在反重力界面配置**。选中目标项目，在 **Settings → Permissions → MCP tools** 选择 **Allow**，只填表格中括号里的部分，例如 `codex-chat_codex-chat/codex_cloud_read`。希望每次发送都先确认时，将发送工具设为 **Ask**。[反重力权限说明](https://antigravity.google/docs/permissions/)
+- **手动配置项目文件**。如果 `~/.gemini/config/projects/<项目ID>.json` 已有 `permissionGrants.permissionGrants.allow` 数组，把所需的完整规则逐条作为字符串追加，保留其他设置。下例展示仅自动允许云端查找和读取时的数组内容。
+
+```json
+[
+  "mcp(codex-chat_codex-chat/codex_cloud_list)",
+  "mcp(codex-chat_codex-chat/codex_cloud_read)"
+]
+```
+
+遇到 `user denied permission` 时，核对当前反重力项目、实际的 MCP 服务名和被拒绝的工具。重启 MCP 只刷新工具定义。其他 stdio 客户端使用各自的权限配置。
+
+## 从反重力操作 Codex
+
+### 在后台读取和续发 Codex 云端聊天（Windows）
+
+用有权访问目标聊天的 ChatGPT 账号登录 Codex。无需另配 API 密钥。用下面的命令检查插件实际使用的 CLI。若尚未登录，运行 `& $cli login`。两条帮助命令都应列出 `--cloud`。
 
 ```powershell
-.\install.ps1 -PythonPath "D:\anaconda3\python.exe"
+$cli = Join-Path (Get-AppxPackage -Name OpenAI.Codex).InstallLocation 'app\resources\codex.exe'
+& $cli login status
+& $cli resume --help
+& $cli exec resume --help
 ```
 
-在 **Customizations → Installed → Plugins** 中查看 **Codex Chat**。
+可以在反重力里说“读取 Codex 云端《论文审阅》的最近四条消息”。确认目标后再说“给这条云端聊天发送‘请先检查摘要’，然后读回回复”。
 
-### 升级并验证分段聊天读取
+1. 用 `codex_cloud_list` 按标题片段查找。重名时先确认目标。已知完整的云端聊天 UUID 时可以直接读取。
 
-如果 `codex_list` 能找到聊天，但 `codex_read` 报“聊天文件名与所选聊天 ID 不匹配”，请升级到 **1.2.1 或更高版本**。部分 Codex 记录的文件名以 `<聊天 ID>_<分段 ID>.jsonl` 结尾。读取和续聊都使用 `codex_list` 返回的聊天 ID。如果索引中的 `.jsonl` 文件已经移除，插件会再检查同一目录下的同名 `.jsonl.zst` 压缩文件。
+   ```json
+   {"search":"论文审阅","limit":5}
+   ```
 
-在已克隆仓库的 `main` 分支运行以下命令，更新反重力插件。首次安装时如果指定过 `-PythonPath` 或 `-PluginDir`，升级时沿用相同参数。
+2. 用 `codex_cloud_read` 核对标题和消息。将下面两处示例 UUID 换成同一个云端聊天的 `id`，并确认返回的 `scope` 为 `cloud`。
 
-```powershell
-git pull --ff-only
-.\install.ps1
-```
+   ```json
+   {"target":"11111111-2222-4333-8444-555555555555","limit":4}
+   ```
 
-在反重力中打开 **Settings → MCP Servers → codex-chat → ⋮ → Restart**，重启服务。跨项目读取时，给 `codex_read` 传入目标项目名和完整聊天标题或 ID。例如，读取“研究”项目中《论文审阅》的最近 10 条消息可用以下参数。
+3. 仅在需要发送时调用一次 `codex_cloud_send`。插件先核对云端聊天 UUID，再通过 [Codex CLI 云端续聊](https://github.com/openai/codex/pull/65586) 发送正文。发送工具不接受标题、环境配置 ID、本机项目或 `delivery`，也不会改投同名本机聊天。
+
+   ```json
+   {"target":"11111111-2222-4333-8444-555555555555","message":"请先检查摘要"}
+   ```
+
+4. 再用步骤 2 的参数读回原聊天。`completed` 表示该轮已结束，`started` 表示已经开始。收到 `unknown`、`failed` 或超时提示时，先检查原聊天中的用户消息、回复和待审批操作，避免重复投递。
+
+云端列表和读取的 `limit` 默认为 10，范围为 1–30。插件在隐藏终端中读取 CLI 选择器和聊天画面，列表只覆盖近期可见的聊天。长消息可能被截断，返回文本可能包含工具活动。云端暂不支持用 `before` 翻页、新建聊天或切换模型和思考强度。
+
+### 跨项目读取本机聊天
+
+用 `codex_projects` 查找目标项目，再用 `codex_list` 查找聊天。`codex_list`、`codex_read` 和 `codex_send` 都要传目标项目的 `project_name` 或绝对路径 `project`，二选一。下面用 `codex_read` 读取“研究”项目中《论文审阅》的最近 10 条消息。
 
 ```json
 {"project_name":"研究","target":"论文审阅","limit":10}
 ```
 
-如果返回的 `next_before` 是数字，下次调用时把它作为 `before` 传入。向前翻页核对分段前的消息，再对照 Codex 桌面版确认最新回复。
+如果返回的 `next_before` 是数字，下次调用时把它作为 `before` 传入。对于 `<聊天 ID>_<分段 ID>.jsonl`，插件按 Codex 保存的分界点拼接历史，排除已撤销的消息。索引指向的 `.jsonl` 缺失时，还会检查同名 `.jsonl.zst`。如果旧版报“聊天文件名与所选聊天 ID 不匹配”，请升级到 1.2.1 或更高版本，读取和续发都使用 `codex_list` 返回的聊天 ID。
 
-### 新建 Codex 聊天和配置权限
+### 新建 Codex 桌面聊天
 
-在反重力里说“在 Codex 新建独立聊天《摘要审阅》，用 gpt-6.2-astra、低思考强度，首条消息发‘请等我提供摘要’”。对应的 `codex_create` 参数为
+在反重力里说“在 Codex 新建独立聊天《摘要审阅》，用 gpt-6.2-astra、低思考强度，首条消息发‘请等我提供摘要’”。对应的 `codex_create` 参数如下。
 
 ```json
 {"title":"摘要审阅","message":"请等我提供摘要","model":"gpt-6.2-astra","effort":"low"}
 ```
 
-要归入已登记的 Codex 项目，再加 `"project_name":"论文"` 或用 `project` 指定根目录。省略这两项时，新聊天有独立工作目录；用返回的 `cwd` 作为 `project`，再按返回的 `id` 调用 `codex_read` 或 `codex_send`。模型和强度按当前账号的模型目录校验。后续通过 `codex_send` 入队时沿用原聊天设置。
+要归入已登记的项目，加上 `"project_name":"研究"` 或用 `project` 指定根目录。省略两项会创建独立工作目录。之后将返回的 `cwd` 作为 `project`、`id` 作为 `target` 调用 `codex_read` 或 `codex_send`。模型和强度按当前账号的模型目录校验，续发沿用原聊天设置。
 
-在**发起调用的反重力项目**中，按需允许 `codex_create`。已有的读取和发送授权分别生效。若提示 `user denied permission`，检查该项目的工具权限。手动配置时，在 `~/.gemini/config/projects/<项目ID>.json` 已有的 `permissionGrants.permissionGrants.allow` 数组中添加下列字符串，并保留其他项目设置。重启 MCP 可以刷新工具定义，执行权限由项目授权决定。[反重力权限文档](https://antigravity.google/docs/permissions/)
+### 续发本机消息和接手聊天
+
+**普通续发优先显式传 `delivery="desktop"`**。这是技能采用的方式。直接调用 `codex_send` 时省略 `delivery` 会使用 `auto`，可能启动后台写入进程。
 
 ```json
-"mcp(codex-chat_codex-chat/codex_create)"
+{"project_name":"研究","target":"论文审阅","message":"请保留原文的术语","delivery":"desktop"}
 ```
 
-### 方式二：接入任意支持 Stdio 的 MCP 客户端
+| 需求 | `delivery` | 处理方式 |
+| --- | --- | --- |
+| 只交给 Codex 桌面端处理 | `desktop` | 只入队，插件不启动写入进程。桌面端尚未加载时，可能需要打开原聊天。 |
+| 立即纠正当前任务，或需要插件后台接手 | `auto` | 同一插件进程正在执行该轮且没有更早的排队消息时，直接引导当前轮次。其他情况先入队。 |
+| 等这轮结束，再独立执行下一项任务 | `next` | 排到下一轮，不引导当前轮次。必要时允许后台接手。 |
 
-在客户端配置（如 `mcp_config.json`、`claude_desktop_config.json`）中添加：
+用 `auto` 或 `next` 入队后，插件会给原客户端约 11 秒取走消息。如果本机守护进程不可用，目标聊天未归档且队列里只有刚提交的那一条，插件会尝试在后台恢复聊天。其他客户端持有写入锁时，由原客户端处理队列，可能需要手动引导。
+
+插件执行新聊天首轮或后台接手时，桌面端可能显示“已在另一个应用中打开”。插件会等当前轮和紧接着启动的轮次结束，空闲后释放写入锁。如果桌面端仍显示旧提示，在原聊天点“重试”即可。
+
+`steered` 表示当前轮次已接受引导，`started` 表示后台轮次已经启动，`queued` 表示已入队，`dequeued` 表示消息已离开队列。用 `codex_read` 按同一聊天 ID 核对消息和后续回复。已经入队的消息不要换模式重发。
+
+## 接入其他 stdio MCP 客户端
+
+在客户端配置（如 `mcp_config.json`、`claude_desktop_config.json`）中添加以下服务，替换为脚本的绝对路径。
 
 ```json
 {
@@ -118,11 +189,11 @@ git pull --ff-only
 }
 ```
 
-如果你的 Codex 数据目录不在默认 `~/.codex`，可在配置中通过 `env.CODEX_HOME` 指定。
+如果本机 Codex 数据目录不在默认的 `~/.codex`，可在配置中通过 `env.CODEX_HOME` 指定。在 Windows 上直接运行仓库中的服务脚本并使用云端工具时，用同一解释器执行 `python -m pip install "pyte==0.8.2" "pywinpty>=2.0.10,<4"`。
 
-### 从 Codex 联系反重力 App（Windows）
+## 从 Codex 联系反重力 App（Windows）
 
-在克隆好的仓库中运行 `.\install.ps1 -IncludeAntigravityChat` 可安装两个方向的工具。如果只需要 Codex 侧的技能和反重力后台投递程序，运行：
+在克隆好的仓库中运行 `.\install.ps1 -IncludeAntigravityChat` 可安装两个方向的工具。如果只需要 Codex 侧的技能和反重力后台投递程序，运行以下命令。
 
 ```powershell
 python -X utf8 install_antigravity_chat.py
@@ -130,9 +201,9 @@ python -X utf8 install_antigravity_chat.py
 
 如果反重力装在自定义目录，给 Python 安装命令加上 `--language-server "C:\path\to\Antigravity\resources\bin\language_server.exe"`。技能安装到 `$CODEX_HOME/skills`，默认是 `~/.codex/skills`。安装器还会在 `~/.gemini/config` 注册名为 `codex-chat-delivery` 的 sidecar。两者均使用 Python 标准库。
 
-在 Codex 里可以直接说：“用 antigravity-chat 读取反重力『研究』项目里《论文审阅》的最近三条消息。”要发送时，指定项目、聊天和正文。读取使用本机已保存的 App 对话记录。发送时保持反重力运行，sidecar 会在后台投递，不占用前台。回执表示接口已接收，再读原聊天可核对送达和答复。需要关闭投递时，在反重力里停用该 sidecar。[Google 官方 sidecar 说明](https://antigravity.google/docs/sidecars/)
+在 Codex 里可以直接说“用 antigravity-chat 读取反重力『研究』项目里《论文审阅》的最近三条消息。”要发送时，指定项目、聊天和正文。读取使用本机已保存的 App 对话记录。发送时保持反重力运行，sidecar 会在后台投递，不占用前台。回执表示接口已接收，再读原聊天可核对送达和答复。需要关闭投递时，在反重力里停用该 sidecar。[Google 官方 sidecar 说明](https://antigravity.google/docs/sidecars/)
 
-也可以说“在反重力新建《摘要审阅》，选 Gemini 4 Hydrogen 最低档，发‘请等我提供摘要’”。技能目录中的等价命令为
+也可以说“在反重力新建《摘要审阅》，选 Gemini 4 Hydrogen 最低档，发‘请等我提供摘要’”。在技能目录中可以运行以下等价命令。
 
 ```powershell
 python -X utf8 scripts/chat.py create --title "摘要审阅" --message "请等我提供摘要" --model gemini-4-hydrogen --effort low
@@ -142,6 +213,8 @@ python -X utf8 scripts/chat.py read "<返回的聊天 ID>" --limit 2
 新聊天归入 `codex-chat-delivery` 在反重力中绑定的项目。升级后如提示 sidecar 版本过旧，在反重力里重启该 sidecar。已有聊天可跨项目指定 ID，`send` 同样支持 `--model` 和 `--effort`。Gemini 4 Hydrogen 和 Neon 支持 `low/medium/high/xhigh`，Carbon 支持 `low/medium/high`。Claude 等模型可传账号可用的完整变体 ID。反重力可能将不可用的型号回退到 Flash。回执的 `requested_model` 是请求值，读回助手消息里的 `model` 才能核对实际型号或档位。如果回执状态不确定，先按标题或回执 ID 核对，避免重复投递。[Google 模型与思考档位](https://antigravity.google/docs/models/)
 
 ## 运行测试
+
+测试使用临时数据和模拟的 CLI 回执，不向真实聊天发送消息。
 
 ```bash
 python -m unittest discover -s tests -v

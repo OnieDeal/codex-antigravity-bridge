@@ -5,7 +5,7 @@
 <h1 align="center">codex-antigravity-bridge</h1>
 
 <p align="center">
-  Create chats, select models, read replies and send follow-ups between OpenAI Codex Desktop and Google Antigravity App in the background.
+  Create, read and continue chats between OpenAI Codex Desktop and Google Antigravity in the background. On Windows, reach existing Codex Cloud chats from Antigravity too.
 </p>
 
 <p align="center">
@@ -14,93 +14,164 @@
 
 ---
 
-## Why This Exists
-
-Most Codex MCP bridges spawn a brand-new, headless `codex exec` subprocess that never appears in your Codex Desktop window.
+## What you can do
 
 | Start in | Use | Target |
-|---|---|---|
-| Antigravity or another stdio MCP client | `codex-chat` MCP tools | Create a standalone or project chat in Codex Desktop, or contact an existing chat |
-| Codex Desktop | `antigravity-chat` skill | Create an App chat in the sidecar's project, or contact an existing chat across projects |
+| --- | --- | --- |
+| Antigravity or another stdio MCP client | Local `codex-chat` tools | Read and continue Codex Desktop chats across projects, or start a project or standalone chat with a model and reasoning effort |
+| Antigravity or another stdio MCP client on Windows | `codex_cloud_*` | Find, read and continue existing Codex Cloud chats with their current settings |
+| Codex Desktop on Windows | `antigravity-chat` skill | Start an Antigravity chat in the sidecar's project, or read and continue chats across projects |
 
-The `codex-chat` plugin connects to your existing Codex Desktop projects and chats:
+**1.4.0** adds cloud tools and improves local follow-ups. The skill explicitly requests `delivery="desktop"` for routine local messages so Codex Desktop retains control. Both directions work in the background without taking over your mouse or keyboard.
 
-- **Read-only local state inspection**: Queries `~/.codex/state_5.sqlite` (read-only mode) and `~/.codex/sessions/*.jsonl` to list registered projects, search chats by title, and read paginated thread history.
-- **Live GUI thread handoff**: Queues follow-up messages straight into an existing Codex Desktop thread via `codex queue --thread <id> --message=... --resume`, so you can watch Codex reply inside the Codex Desktop UI and seamlessly take over at any time.
-- **Segmented history** uses the boundary saved by Codex to join the original log and the current segment. Earlier messages remain available when paging back, and discarded turns stay out of the results.
-- **Desktop chat creation** uses the local Codex App Server to start a persistent chat and its first turn with optional model and reasoning effort.
-
-## Exposed MCP Tools
+## Exposed MCP tools
 
 | Tool | Read-only | Description |
 | --- | :---: | --- |
-| `codex_projects` | Yes | List registered local Codex Desktop projects and root paths (optional `search`). |
-| `codex_list` | Yes | List or search chat threads in a project (`project` path or `project_name`). |
-| `codex_read` | Yes | Read recent messages from a chat thread by exact title or ID (`limit`, `before` pagination). |
-| `codex_send` | No | Queue a message into an existing Codex Desktop thread and return the CLI receipt/warnings. |
-| `codex_create` | No | Create a chat with `title` and first `message`. Accepts one optional project selector, `model` and `effort`. |
+| `codex_projects` | Yes | List registered local Codex projects and root paths. Filter with `search`. |
+| `codex_list` | Yes | List chats in a local project. Filter titles with `search`. |
+| `codex_read` | Yes | Read local messages by exact title or chat ID. Page back with `limit` and `before`. |
+| `codex_send` | No | Send a local follow-up once. Use `delivery` to choose how to deliver it. |
+| `codex_create` | No | Create a local chat with `title` and first `message`. Accepts one optional project selector, `model` and `effort`. |
+| `codex_cloud_list` | Yes | List recent Codex Cloud chats and IDs visible in the CLI picker. Filter titles with `search`. |
+| `codex_cloud_read` | Yes | Read recent visible text by cloud chat UUID or a unique exact title. |
+| `codex_cloud_send` | No | Verify an existing cloud chat UUID and send one `message`. |
 
-## Quick Start
+## Quick start
 
 ### Prerequisites
 
 - **Python 3.10+** with the standard library for ordinary `.jsonl` logs. For compressed `.jsonl.zst` logs, use [Python 3.14+ with Zstandard support](https://docs.python.org/3.14/library/compression.zstd.html) or run `python -m pip install zstandard` with the interpreter that runs `codex-chat`.
-- **OpenAI Codex Desktop** installed locally (primarily tested on Windows `OpenAI.Codex` AppX package; also falls back to `codex` on `PATH` on macOS/Linux)
+- **Codex Desktop**. On Windows the plugin uses the CLI bundled with the `OpenAI.Codex` app package. The local tools look for `codex` on `PATH` on macOS and Linux. Cloud tools currently require Windows.
 
-### Option 1: Install as a Google Antigravity Plugin (Windows)
+### Install or upgrade the Antigravity plugin on Windows
+
+For a fresh installation, clone the repository in PowerShell and enter its directory.
 
 ```powershell
-git clone https://github.com/Nianjia-Yang/codex-antigravity-bridge.git
+git clone https://github.com/OnieDeal/codex-antigravity-bridge.git
 cd codex-antigravity-bridge
-.\install.ps1
 ```
 
-If Antigravity uses a different `PATH` than your terminal (for example, Anaconda or a custom Python install), pass `-PythonPath` explicitly:
+For an existing checkout, run `git pull --ff-only` on `main`. For both new installations and upgrades, choose one command to copy the plugin into Antigravity.
+
+| What you need | PowerShell command |
+| --- | --- |
+| Local Codex chats from Antigravity | `.\install.ps1` |
+| Local and cloud Codex chats from Antigravity | `.\install.ps1 -IncludeCloud` |
+| Local and cloud chats, plus Antigravity access from Codex | `.\install.ps1 -IncludeCloud -IncludeAntigravityChat` |
+
+Repeat any custom `-PythonPath` and `-PluginDir` arguments when upgrading. The installer regenerates the plugin's `mcp_config.json`. `-IncludeCloud` uses the selected Python interpreter to install `pyte` and `pywinpty` into `skills\codex-chat\_cloud_deps` inside the plugin directory. Project permissions stay unchanged.
+
+Find and enable **Codex Chat** under **Customizations → Installed → Plugins**. After an upgrade, use **Settings → MCP Servers → codex-chat → ⋮ → Restart** to refresh the tools. Version 1.4.0 lists all eight tools even if you have yet to install the cloud dependencies.
+
+### Configure permissions per Antigravity project
+
+Set permissions in **the Antigravity project making the call**. For read-only cloud access, allow `codex_cloud_list` and `codex_cloud_read`. Add `codex_cloud_send` separately if you want to send follow-ups. Local read, send and create permissions are also independent. Each rule controls access to a tool across the targets visible to the local installation or signed-in account. It does not restrict the tool to a single chat.
+
+| Action | Full rule for the project JSON file |
+| --- | --- |
+| List cloud chats | `mcp(codex-chat_codex-chat/codex_cloud_list)` |
+| Read a cloud chat | `mcp(codex-chat_codex-chat/codex_cloud_read)` |
+| Continue a cloud chat | `mcp(codex-chat_codex-chat/codex_cloud_send)` |
+| List local projects | `mcp(codex-chat_codex-chat/codex_projects)` |
+| List local chats | `mcp(codex-chat_codex-chat/codex_list)` |
+| Read a local chat | `mcp(codex-chat_codex-chat/codex_read)` |
+| Continue a local chat | `mcp(codex-chat_codex-chat/codex_send)` |
+| Create a local chat and send its first message | `mcp(codex-chat_codex-chat/codex_create)` |
+
+- **In Antigravity**, select the calling project, open **Settings → Permissions → MCP tools**, choose **Allow** and enter just the text inside the parentheses, such as `codex-chat_codex-chat/codex_cloud_read`. Choose **Ask** for the send tool if you want to confirm individual messages. [Antigravity permission rules](https://antigravity.google/docs/permissions/)
+- **For manual configuration**, if `~/.gemini/config/projects/<project-id>.json` contains a `permissionGrants.permissionGrants.allow` array, append each required full rule as a string. Preserve existing entries and other settings. This example shows the array contents for automatic cloud lookup and reading only.
+
+```json
+[
+  "mcp(codex-chat_codex-chat/codex_cloud_list)",
+  "mcp(codex-chat_codex-chat/codex_cloud_read)"
+]
+```
+
+If you see `user denied permission`, check the calling project, the actual MCP server name and the specific tool. Restarting MCP only refreshes tool definitions. Other stdio clients manage their own permissions.
+
+## Use Codex from Antigravity
+
+### Read and continue Codex Cloud chats in the background on Windows
+
+Sign in to Codex with the ChatGPT account that has access to the chat. No separate API key is required. Check the CLI used by the plugin with the commands below. Run `& $cli login` if signed out. Both help commands should list `--cloud`.
 
 ```powershell
-.\install.ps1 -PythonPath "D:\anaconda3\python.exe"
+$cli = Join-Path (Get-AppxPackage -Name OpenAI.Codex).InstallLocation 'app\resources\codex.exe'
+& $cli login status
+& $cli resume --help
+& $cli exec resume --help
 ```
 
-Find **Codex Chat** under **Customizations → Installed → Plugins**.
+In Antigravity, ask “Read the last four messages in my Codex Cloud chat Manuscript review.” Once you have confirmed the recipient, ask “Send ‘Please check the abstract first’ to that cloud chat and check the reply.”
 
-### Upgrade and verify segmented chat history
+1. Use `codex_cloud_list` to search recent titles by substring. Resolve duplicate titles before proceeding. If you know the full cloud chat UUID, go straight to the read step.
 
-If `codex_list` finds a chat but `codex_read` reports “Chat rollout filename does not match the selected thread ID”, upgrade to **1.2.1 or later**. Some Codex logs end in `<thread-id>_<segment-id>.jsonl`. Use the chat ID returned by `codex_list` for both reading and sending. When the indexed `.jsonl` file is missing, the reader also checks for its exact `.jsonl.zst` counterpart.
+   ```json
+   {"search":"Manuscript review","limit":5}
+   ```
 
-From the repository's `main` branch, update the Antigravity plugin. Repeat any custom `-PythonPath` or `-PluginDir` arguments used during installation.
+2. Call `codex_cloud_read` to verify the title and messages. Replace the example UUID in both calls with the same cloud chat `id`. Check that the result has `scope` set to `cloud`.
 
-```powershell
-git pull --ff-only
-.\install.ps1
-```
+   ```json
+   {"target":"11111111-2222-4333-8444-555555555555","limit":4}
+   ```
 
-In Antigravity, select **Settings → MCP Servers → codex-chat → ⋮ → Restart**. To verify cross-project reading, call `codex_read` with the destination project's name and an exact chat title or ID. This example reads the latest ten messages.
+3. Only when asked to send, call `codex_cloud_send` once. It verifies the cloud chat UUID before sending the text via [Codex CLI cloud resume](https://github.com/openai/codex/pull/65586). The tool rejects titles, environment configuration IDs, local projects and `delivery` options. It never falls back to a local chat with the same title.
+
+   ```json
+   {"target":"11111111-2222-4333-8444-555555555555","message":"Please check the abstract first"}
+   ```
+
+4. Repeat step 2 to check the reply. `completed` means the turn finished. `started` means it began. After `unknown`, `failed` or a timeout, check the original chat for the user message, the reply and any pending approvals before considering another send.
+
+Cloud list and read accept a `limit` of 1–30, default 10. The plugin reads the CLI picker and transcript in a private terminal. The picker covers a subset of recent chats. Long messages may be clipped and tool activity may appear. Cloud tools currently have no `before` pagination, chat creation, model override or reasoning effort override.
+
+### Read local chats across projects
+
+Find the destination project with `codex_projects` and its chats with `codex_list`. For `codex_list`, `codex_read` and `codex_send`, pass either `project_name` or an absolute `project` path. This `codex_read` example reads the latest ten messages in the Research project's Manuscript review chat.
 
 ```json
 {"project_name":"Research","target":"Manuscript review","limit":10}
 ```
 
-When `next_before` is a number, pass it as `before` in the next call. Check that the earlier page includes messages from before the split and that the latest page matches Codex Desktop.
+When `next_before` is a number, pass it as `before` in the next call. For `<thread-id>_<segment-id>.jsonl` logs, the reader joins segments at the boundary saved by Codex and excludes discarded messages. If the indexed `.jsonl` is missing, the reader checks for its exact `.jsonl.zst` counterpart. If an older version reports “Chat rollout filename does not match the selected thread ID”, upgrade to 1.2.1 or later. Use the chat ID returned by `codex_list` for both reading and sending.
 
-### Create a Codex chat and grant project permission
+### Create a Codex Desktop chat
 
-In Antigravity, ask “Create a standalone Codex chat called Abstract review using gpt-6.2-astra with low reasoning effort. Ask it to wait for my abstract.” The `codex_create` arguments are
+In Antigravity, ask “Create a standalone Codex chat called Abstract review using gpt-6.2-astra with low reasoning effort. Ask it to wait for my abstract.” The corresponding `codex_create` call takes the following arguments.
 
 ```json
 {"title":"Abstract review","message":"Wait for my abstract.","model":"gpt-6.2-astra","effort":"low"}
 ```
 
-To place the chat in a registered Codex project, add `"project_name":"Research"` or its absolute root as `project`. Omit both selectors for a standalone chat with its own working directory. Use its returned `cwd` as `project` and its `id` as `target` for `codex_read` or `codex_send`. Model and effort are validated against the account's model catalog. Queued follow-ups use the chat's existing settings.
+To place the chat in a registered Codex project, add `"project_name":"Research"` or its absolute root as `project`. Omit both selectors for a standalone chat with its own working directory. Use the returned `cwd` as `project` and `id` as `target` for `codex_read` or `codex_send`. Model and effort are validated against the account's model catalog. Follow-ups use the chat's existing settings.
 
-Grant `codex_create` in the **Antigravity project making the call**. Read and send permissions are separate. If the App reports `user denied permission`, check that project's tool permissions. For manual configuration, append the following string to the existing `permissionGrants.permissionGrants.allow` array in `~/.gemini/config/projects/<project-id>.json`, preserving other settings. Restarting MCP refreshes the tool definition. Its permission comes from the project grant. [Antigravity permissions](https://antigravity.google/docs/permissions/)
+### Send a local follow-up and take over in Desktop
+
+**Pass `delivery="desktop"` explicitly for routine follow-ups.** The skill follows this convention. Calling `codex_send` directly without `delivery` selects `auto`, which can start a background writer.
 
 ```json
-"mcp(codex-chat_codex-chat/codex_create)"
+{"project_name":"Research","target":"Manuscript review","message":"Please keep the original terminology.","delivery":"desktop"}
 ```
 
-### Option 2: Use with Any Stdio MCP Client
+| What you want | `delivery` | Behavior |
+| --- | --- | --- |
+| Leave control with Desktop | `desktop` | Queue only. The bridge never opens a writer for this message. You may need to open an unloaded chat in Desktop. |
+| Correct the running task or let the bridge take over | `auto` | Steer an active turn owned by this MCP instance when no earlier messages are waiting. Otherwise queue the message. |
+| Run a separate task after this turn | `next` | Queue it for the next turn without steering the current one. Allow a background resume if needed. |
 
-Add the following to your client's MCP configuration (`mcp_config.json`, `claude_desktop_config.json`, etc.):
+After queuing in `auto` or `next` mode, the bridge gives the original client about 11 seconds to consume the message. If the local daemon is unavailable, the chat is unarchived and this submission is the only pending item, it tries to resume the chat in the background. If another client holds the writer lock, that client retains the queue and may require manual steering.
+
+Desktop may show “open in another app” during a new chat's first turn or a background resume. The worker waits for the running turn and any immediately following turns, then releases the lock when idle. If the old warning remains in Desktop, select **Retry** in the same chat.
+
+`steered` confirms guidance reached the running turn. `started` confirms a background turn began. `queued` means the queue accepted the submission and `dequeued` means the item left the queue. Use `codex_read` with the same chat ID to check the message and reply. Never resubmit a queued message in another mode.
+
+## Use another stdio MCP client
+
+Add this server to your client's MCP configuration (e.g. `mcp_config.json` or `claude_desktop_config.json`). Replace the example path with the absolute path to the server script.
 
 ```json
 {
@@ -118,11 +189,11 @@ Add the following to your client's MCP configuration (`mcp_config.json`, `claude
 }
 ```
 
-If your Codex data directory is in a non-default location, set the `CODEX_HOME` environment variable in the server entry.
+If your local Codex data is outside `~/.codex`, set `CODEX_HOME` in the server entry. For cloud tools on Windows when running the server directly from this checkout, use the same interpreter to run `python -m pip install "pyte==0.8.2" "pywinpty>=2.0.10,<4"`.
 
-### From Codex to Antigravity App (Windows)
+## From Codex to Antigravity App (Windows)
 
-From the cloned repository, install both directions with `.\install.ps1 -IncludeAntigravityChat`. To install only the Codex skill and the Antigravity delivery sidecar, run:
+From the cloned repository, install both directions with `.\install.ps1 -IncludeAntigravityChat`. To install only the Codex skill and the Antigravity delivery sidecar, run the following command.
 
 ```powershell
 python -X utf8 install_antigravity_chat.py
@@ -130,9 +201,9 @@ python -X utf8 install_antigravity_chat.py
 
 For a custom App installation, pass `--language-server "C:\path\to\Antigravity\resources\bin\language_server.exe"` to the Python installer. It installs the skill under `$CODEX_HOME/skills` (default `~/.codex/skills`) and registers the `codex-chat-delivery` sidecar in `~/.gemini/config`. Both components use Python's standard library.
 
-In Codex, ask: **“Use antigravity-chat to read the last three messages in the Antigravity project Research, chat Manuscript review.”** To send, specify the recipient and text. The skill reads saved App transcripts and sends via the App's background sidecar. Keep Antigravity running for delivery. A receipt records submission; reading the same chat confirms the message and any reply. To turn off delivery, disable the sidecar in Antigravity. [Google's sidecar documentation](https://antigravity.google/docs/sidecars/)
+In Codex, ask **“Use antigravity-chat to read the last three messages in the Antigravity project Research, chat Manuscript review.”** To send, specify the recipient and text. The skill reads saved App transcripts and sends via the App's background sidecar. Keep Antigravity running for delivery. A receipt records submission. Read the same chat to confirm the message and any reply. To turn off delivery, disable the sidecar in Antigravity. [Google's sidecar documentation](https://antigravity.google/docs/sidecars/)
 
-To create an Antigravity chat, ask Codex to “Start an Antigravity chat called Abstract review on Gemini 4 Hydrogen at its lowest thinking level. Ask it to wait for my abstract.” From the skill's directory, the equivalent is
+To create an Antigravity chat, ask Codex to “Start an Antigravity chat called Abstract review on Gemini 4 Hydrogen at its lowest thinking level. Ask it to wait for my abstract.” You can run the equivalent commands from the skill's directory.
 
 ```powershell
 python -X utf8 scripts/chat.py create --title "Abstract review" --message "Wait for my abstract." --model gemini-4-hydrogen --effort low
@@ -143,12 +214,14 @@ Creation uses the project bound to `codex-chat-delivery`. Restart that sidecar i
 
 ## Codex MCP implementation
 
-- SQLite is always opened strictly read-only (`?mode=ro`) with a 5-second lock timeout so it never corrupts or blocks Codex Desktop's WAL database.
+- The bridge opens the Codex state and queue databases in read-only mode (`?mode=ro`). It checks queue item IDs without reading message bodies from SQLite.
 - The reader checks paths under `~/.codex/sessions` or `~/.codex/archived_sessions` and matches the selected thread ID. For segmented chats it validates both logs and follows the recorded history boundary to exclude discarded turns.
-- `codex_send` runs `codex queue` with `stdin=DEVNULL` and captured `stdout`/`stderr`, preventing CLI output from corrupting the MCP stdio JSON-RPC stream while preserving receipts and wake warnings in the tool response.
-- Listing, reading and queuing messages require an explicit `project` path or `project_name`. Creation accepts an optional project selector.
+- For queued messages, `codex_send` runs `codex queue` with `stdin=DEVNULL` and captured `stdout`/`stderr`, preventing CLI output from corrupting the MCP stdio JSON-RPC stream while preserving receipts and wake warnings in the tool response.
+- Local listing, reading and queuing require an explicit `project` path or `project_name`. Local creation accepts an optional project selector.
 
-## Running Tests
+## Running tests
+
+Tests use temporary data and simulated CLI responses. They send no messages to real chats.
 
 ```bash
 python -m unittest discover -s tests -v

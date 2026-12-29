@@ -1,4 +1,4 @@
-"""Zero-dependency stdio MCP server for local Codex Desktop threads."""
+"""Stdio MCP server for local Codex Desktop and Codex Cloud chats."""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import history  # noqa: E402
+import cloud_chat  # noqa: E402
 
-SERVER_INFO = {"name": "codex-chat", "version": "1.2.1"}
+SERVER_INFO = {"name": "codex-chat", "version": "1.4.0"}
 SUPPORTED_PROTOCOL_VERSIONS = (
     "2025-11-25",
     "2025-06-18",
@@ -122,8 +123,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "codex_send",
         "description": (
-            "Queue a message into an existing local Codex Desktop chat thread (delivered once per call). "
-            "Pass either `project` or `project_name`."
+            "Send to a local chat in project or project_name. Pass delivery='desktop' for routine "
+            "follow-ups. Omitting delivery selects auto and may start a background writer. "
+            "Never resubmit an accepted queue item."
         ),
         "inputSchema": {
             "type": "object",
@@ -131,6 +133,12 @@ TOOLS: list[dict[str, Any]] = [
                 "target": {
                     "type": "string",
                     "description": "Exact chat title or thread ID.",
+                },
+                "delivery": {
+                    "type": "string",
+                    "enum": ["auto", "next", "desktop"],
+                    "default": "auto",
+                    "description": "auto steers a running bridge turn. next waits for a separate turn. desktop only queues and never starts a background writer.",
                 },
                 "message": {
                     "type": "string",
@@ -157,7 +165,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "codex_create",
-        "description": "Create a Codex Desktop chat and start its first turn. Omit project and project_name for a standalone chat.",
+        "description": "Create a Codex Desktop chat. The bridge owns the running first turn. Use codex_send to steer it. Omit both project selectors for a standalone chat.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -327,41 +335,11 @@ def handle_codex_send(args: dict[str, Any]) -> dict[str, Any]:
         rows = history.find_chats(db, project)
         row = history.select_chat(rows, target)
         summary = history.chat_summary(row)
-        thread_id = row["id"]
     finally:
         db.close()
 
-    receipt = subprocess.run(
-        [
-            str(history.desktop_cli()),
-            "queue",
-            "--thread",
-            thread_id,
-            "--message=" + message,
-            "--resume",
-        ],
-        cwd=project,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        stdin=subprocess.DEVNULL,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    stdout_text = receipt.stdout.strip()
-    stderr_text = receipt.stderr.strip()
-    if receipt.returncode != 0:
-        detail = "\n".join(part for part in (stderr_text, stdout_text) if part)
-        raise RuntimeError(
-            f"codex queue failed (exit code {receipt.returncode})"
-            + (f": {detail}" if detail else ".")
-        )
-    result: dict[str, Any] = {**summary, "status": "queued"}
-    if stdout_text:
-        result["receipt"] = stdout_text
-    if stderr_text:
-        result["warning"] = stderr_text
-    return result
+    from delivery import send
+    return send(project, summary, message, args.get("delivery", "auto"))
 
 
 def handle_codex_create(args: dict[str, Any]) -> dict[str, Any]:
@@ -395,7 +373,9 @@ def handle_codex_create(args: dict[str, Any]) -> dict[str, Any]:
     return launch(root, matches.pop(), title.strip(), message, model, effort)
 
 
+TOOLS.extend(cloud_chat.TOOLS)
 TOOL_HANDLERS = {
+    **cloud_chat.HANDLERS,
     "codex_create": handle_codex_create,
     "codex_projects": handle_codex_projects,
     "codex_list": handle_codex_list,
