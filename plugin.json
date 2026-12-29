@@ -1,10 +1,11 @@
 {
   "name": "codex-chat",
   "displayName": "Codex Chat",
-  "description": "Create and continue local Codex chats, or find, read and message existing Codex Cloud chats.",
+  "description": "Create, read and continue local and cloud Codex chats. Select a saved cloud environment, model and reasoning effort.",
   "logo": "assets/logo.svg",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "suggestedPrompts": [
+    "List my saved Codex Cloud environments so I can choose where to start a chat",
     "Create a named chat in my Codex Desktop project and send the first message",
     "List all local Codex Desktop projects",
     "Show recent Codex chats for the current workspace",

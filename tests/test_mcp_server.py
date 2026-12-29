@@ -310,7 +310,8 @@ class TestCodexDesktopMCP(unittest.TestCase):
             self.assertEqual(
                 tool_names,
                 ["codex_projects", "codex_list", "codex_read", "codex_send", "codex_create",
-                 "codex_cloud_list", "codex_cloud_read", "codex_cloud_send"],
+                 "codex_cloud_list", "codex_cloud_read", "codex_cloud_send",
+                 "codex_cloud_environments", "codex_cloud_create"],
             )
 
             # codex_projects
