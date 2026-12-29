@@ -10,12 +10,16 @@ Optional installation path. Defaults to ~/.gemini/config/plugins/codex-chat.
 
 .PARAMETER IncludeAntigravityChat
 Also install the antigravity-chat skill for Codex and enable background delivery.
+
+.PARAMETER IncludeCloud
+Install the optional Windows terminal libraries for Codex Cloud in the plugin folder.
 #>
 [CmdletBinding()]
 param(
     [string]$PythonPath = "",
     [string]$PluginDir = (Join-Path $env:USERPROFILE ".gemini\config\plugins\codex-chat"),
-    [switch]$IncludeAntigravityChat
+    [switch]$IncludeAntigravityChat,
+    [switch]$IncludeCloud
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,12 +45,20 @@ New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $PluginDir "assets") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $PluginDir "skills\codex-chat") | Out-Null
 
+if ($IncludeCloud) {
+    $CloudDeps = Join-Path $PluginDir "skills\codex-chat\_cloud_deps"
+    & $PythonPath -B -m pip install --only-binary=:all: --no-compile --upgrade --target $CloudDeps "pyte==0.8.2" "pywinpty>=2.0.10,<4"
+    if ($LASTEXITCODE -ne 0) { throw "Could not install the Windows Codex Cloud dependencies." }
+}
+
 Copy-Item -LiteralPath (Join-Path $RepoRoot "plugin.json") -Destination (Join-Path $PluginDir "plugin.json") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "assets\logo.svg") -Destination (Join-Path $PluginDir "assets\logo.svg") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\SKILL.md") -Destination (Join-Path $PluginDir "skills\codex-chat\SKILL.md") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\history.py") -Destination (Join-Path $PluginDir "skills\codex-chat\history.py") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\mcp_server.py") -Destination (Join-Path $PluginDir "skills\codex-chat\mcp_server.py") -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\create_chat.py") -Destination (Join-Path $PluginDir "skills\codex-chat\create_chat.py") -Force
+Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\delivery.py") -Destination (Join-Path $PluginDir "skills\codex-chat\delivery.py") -Force
+Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\codex-chat\cloud_chat.py") -Destination (Join-Path $PluginDir "skills\codex-chat\cloud_chat.py") -Force
 
 $ServerScript = Join-Path $PluginDir "skills\codex-chat\mcp_server.py"
 $McpConfig = @{

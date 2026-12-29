@@ -283,6 +283,7 @@ def run():
     sending = commands.add_parser("send")
     sending.add_argument("target", help="Exact chat title or ID")
     sending.add_argument("--message", required=True)
+    sending.add_argument("--delivery", choices=["auto", "next", "desktop"], default="auto")
     args = parser.parse_args()
     uri = (codex_dir() / "state_5.sqlite").as_uri() + "?mode=ro"
     db = sqlite3.connect(uri, uri=True)
@@ -312,14 +313,8 @@ def run():
         if args.command == "send":
             if not args.message.strip():
                 raise ValueError("Message body is empty.")
-            receipt = subprocess.run(
-                [str(desktop_cli()), "queue", "--thread", row["id"], "--message=" + args.message, "--resume"],
-                cwd=project,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            if receipt.returncode:
-                sys.exit(receipt.returncode)
-            return {**chat_summary(row), "status": "queued"}
+            from delivery import send
+            return send(project, chat_summary(row), args.message, args.delivery)
         if args.limit < 1 or (args.before is not None and args.before < 0):
             raise ValueError("limit must be a positive integer and before must be non-negative.")
         history = visible_messages(stored_file(row))
@@ -336,5 +331,5 @@ def run():
 if __name__ == "__main__":
     try:
         print(json.dumps(run(), ensure_ascii=False))
-    except (OSError, sqlite3.Error, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, sqlite3.Error, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc))

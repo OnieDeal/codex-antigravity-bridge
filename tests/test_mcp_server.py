@@ -309,7 +309,8 @@ class TestCodexDesktopMCP(unittest.TestCase):
             tool_names = [t["name"] for t in responses[2]["result"]["tools"]]
             self.assertEqual(
                 tool_names,
-                ["codex_projects", "codex_list", "codex_read", "codex_send", "codex_create"],
+                ["codex_projects", "codex_list", "codex_read", "codex_send", "codex_create",
+                 "codex_cloud_list", "codex_cloud_read", "codex_cloud_send"],
             )
 
             # codex_projects

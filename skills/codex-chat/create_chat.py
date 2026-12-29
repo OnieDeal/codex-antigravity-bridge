@@ -1,12 +1,15 @@
-"""Create a persistent Codex Desktop chat and keep its first turn connected."""
+"""Run a new or queued Codex turn and handle follow-ups on the same writer."""
 
 import argparse
 import json
+import os
+import queue
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -14,25 +17,10 @@ import history
 
 
 def launch(project, project_id, title, message, model=None, effort=None):
-    # A long first turn must survive the MCP tools/call returning its receipt.
-    proc = subprocess.Popen(
-        [sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()), "--worker"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    arguments = [str(project) if project else None, project_id, title, message, model, effort]
-    proc.stdin.write(json.dumps(arguments).encode() + b"\n")
-    proc.stdin.close()
-    line = proc.stdout.readline()
-    proc.stdout.close()
-    if not line:
-        raise RuntimeError("创建进程未返回回执，请先检查项目聊天列表。")
-    receipt = json.loads(line)
-    if "error" in receipt:
-        raise RuntimeError(str(receipt))
-    return receipt
+    from delivery import launch_worker
+
+    return launch_worker(project=str(project) if project else None, project_id=project_id,
+                         title=title, message=message, model=model, effort=effort)
 
 
 def model_choices(rpc):
@@ -72,131 +60,241 @@ def set_chat_title(rpc, thread_id, title):
     return warning
 
 
-def worker(project, project_id, title, message, model=None, effort=None):
+class RpcError(RuntimeError):
+    """Definitive App Server rejection, distinct from an uncertain transport error."""
+
+
+class AppServer:
+    def __init__(self, cwd):
+        self.process = subprocess.Popen(
+            [str(history.desktop_cli()), "app-server", "--listen", "stdio://"],
+            cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self.inbox = queue.Queue()
+        self.seq = 0
+        self.thread_id = None
+        self.active = None
+        self.completed = set()
+        self.user_turns = {}
+        self.listen(self.process.stdout, "server")
+
+    def listen(self, stream, source):
+        def read():
+            try:
+                for line in stream:
+                    self.inbox.put((source, line))
+            finally:
+                if source == "server":
+                    self.inbox.put((source, None))
+        threading.Thread(target=read, daemon=True).start()
+
+    def send(self, obj):
+        self.process.stdin.write(json.dumps(obj).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def receive(self, timeout=None):
+        source, line = self.inbox.get(timeout=timeout)
+        if not line:
+            raise RuntimeError("Codex App Server closed the connection")
+        obj = json.loads(line)
+        if source == "parent":
+            return {"control": obj}
+        method = obj.get("method")
+        params = obj.get("params") or {}
+        if self.thread_id and params.get("threadId") == self.thread_id:
+            if method == "turn/started":
+                self.active = params["turn"]["id"]
+            elif method == "turn/completed":
+                turn = params["turn"]["id"]
+                self.completed.add(turn)
+                if self.active == turn:
+                    self.active = None
+            elif method == "item/started" and params["item"]["type"] == "userMessage":
+                self.user_turns[params["item"].get("clientId")] = params["turnId"]
+        if method and "id" in obj:
+            self.send({"id": obj["id"], "error": {
+                "code": -32601, "message": "Interactive requests require a Codex client.",
+            }})
+        return obj
+
+    def rpc(self, method, params):
+        self.seq += 1
+        self.send({"id": self.seq, "method": method, "params": params})
+        while True:
+            obj = self.receive()
+            if obj.get("id") == self.seq and "method" not in obj:
+                if obj.get("error"):
+                    raise RpcError(f"{method}: {obj['error']}")
+                return obj["result"]
+
+    def close(self):
+        self.process.stdin.close()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+
+def started(thread_id, turn):
+    return {"id": thread_id, "turn_id": turn, "status": "started", "owner": "bridge",
+            "desktop_editable": "after_turn"}
+
+
+def create(server, cwd, project, project_id, title, message, model, effort):
+    rpc = server.rpc
+    params = {"threadSource": "user", "ephemeral": False, "historyMode": "paginated"}
+    if project_id is not None:
+        params.update(cwd=project, projectId=project_id)
+    if model or effort:
+        catalog = model_choices(rpc)
+    if model:
+        check_selection(catalog, model, effort)
+        params.update(model=model, allowProviderModelFallback=False)
+    created = rpc("thread/start", params)
+    tid = server.thread_id = created["thread"]["id"]
+    first_turn = {"threadId": tid, "input": [{"type": "text", "text": message}]}
+    if effort:
+        check_selection(catalog, created["model"], effort)
+        first_turn["effort"] = effort
+    turn = rpc("turn/start", first_turn)["turn"]["id"]
+    warning = set_chat_title(rpc, tid, title)
+    receipt = {
+        **started(tid, turn), "project": project, "project_id": project_id,
+        "cwd": created["thread"].get("cwd") or cwd,
+        "model": created.get("model"), "requested_effort": effort,
+    }
+    if warning:
+        receipt.update(requested_title=title, warning=warning)
+    else:
+        receipt["title"] = title
+    return receipt
+
+
+def wake(server, thread_id, submission_id):
+    # Resume auto-drains the queue on current builds. Never submit the text again.
+    server.thread_id = thread_id
+    target = {"threadId": thread_id}
+    waiting = {"id": thread_id, "status": "queued"}
+    page = server.rpc("thread/queue/list", {**target, "limit": 2})
+    if [item["id"] for item in page["data"]] != [submission_id] or page.get("nextCursor"):
+        return {**waiting, "queue_state": "changed"}
+    client = page["data"][0].get("clientUserMessageId")
+    if not client:
+        return {**waiting, "queue_state": "unconfirmed"}
+    try:
+        resumed = server.rpc("thread/resume", {**target, "excludeTurns": True})
+    except RpcError as exc:
+        if "active writer" in str(exc):
+            return {**waiting, "queue_state": "waiting_for_owner"}
+        raise
+    if resumed["thread"]["id"] != thread_id:
+        raise RuntimeError("Unexpected thread on resume")
+    deadline = time.monotonic() + 3.0
+    while client not in server.user_turns:
+        try:
+            server.receive(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            return {**waiting, "queue_state": "unconfirmed"}
+    return {**started(thread_id, server.user_turns[client]), "queue_state": "resumed"}
+
+
+def steer(server, command):
+    skipped = {"status": "not_sent"}
+    if command.get("id") != server.thread_id or not server.active:
+        return skipped
+    turn = server.active
+    target = {"threadId": server.thread_id}
+    # Preserve the order of any messages already waiting for the next turn.
+    pending = server.rpc("thread/queue/list", {**target, "limit": 1})
+    if pending["data"] or server.active != turn:
+        return skipped
+    try:
+        reply = server.rpc("turn/steer", {
+            **target, "expectedTurnId": turn, "clientUserMessageId": str(uuid.uuid4()),
+            "input": [{"type": "text", "text": command["message"]}],
+        })
+    except RpcError as exc:
+        if "no active turn" in str(exc).lower():
+            return skipped
+        raise
+    return {"status": "steered", "turn_id": reply["turnId"], "owner": "bridge"}
+
+
+def serve_turns(server, turn, control):
+    if turn not in server.completed and server.active is None:
+        server.active = turn
+    server.listen(control, "parent")
+    # Codex may immediately start the next queued turn after turn/completed.
+    # Observe that transition, then close promptly if the thread stays idle.
+    idle_deadline = None
+    while True:
+        timeout = None
+        if not server.active:
+            if idle_deadline is None:
+                idle_deadline = time.monotonic() + 0.7
+            timeout = max(0, idle_deadline - time.monotonic())
+        else:
+            idle_deadline = None
+        try:
+            event = server.receive(timeout=timeout)
+        except queue.Empty:
+            return
+        if "control" in event:
+            try:
+                reply = steer(server, event["control"])
+            except RpcError as exc:
+                reply = {"status": "rejected", "warning": str(exc)}
+            try:
+                print(json.dumps(reply), flush=True)
+            except OSError:
+                pass  # A disconnected MCP client must not interrupt a running turn.
+
+
+def worker(control, project, thread_id=None, submission_id=None, **kwargs):
     cwd = project
     if project is None:
         parent = Path.home() / "Documents" / "Codex" / date.today().isoformat()
         parent.mkdir(parents=True, exist_ok=True)
         cwd = tempfile.mkdtemp(prefix="standalone-chat-", dir=parent)
-    server = subprocess.Popen(
-        [str(history.desktop_cli()), "app-server", "--listen", "stdio://"],
-        cwd=cwd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    thread_id = None
-    reported = False
-    seq = 0
-    completed = set()
-
-    def send(obj):
-        server.stdin.write(json.dumps(obj).encode() + b"\n")
-        server.stdin.flush()
-
-    def receive():
-        line = server.stdout.readline()
-        if not line:
-            raise RuntimeError("Codex App Server closed the connection")
-        obj = json.loads(line)
-        if obj.get("method") == "turn/completed":
-            completed.add(obj["params"]["turn"]["id"])
-        if "method" in obj and "id" in obj:
-            send(
-                {
-                    "id": obj["id"],
-                    "error": {
-                        "code": -32601,
-                        "message": "Interactive requests require a Codex client.",
-                    },
-                }
-            )
-        return obj
-
-    def rpc(method, params):
-        nonlocal seq
-        seq += 1
-        send({"id": seq, "method": method, "params": params})
-        while True:
-            obj = receive()
-            if obj.get("id") == seq and "method" not in obj:
-                if obj.get("error"):
-                    raise RuntimeError(f"{method}: {obj['error']}")
-                return obj["result"]
-
-    timer = threading.Timer(65, server.kill)
+    server = AppServer(cwd)
+    timer = threading.Timer(65, server.process.kill)
     timer.daemon = True
     timer.start()
+    reported = False
     try:
-        rpc(
-            "initialize",
-            {
-                "clientInfo": {"name": "antigravity_codex_chat", "version": "1.2"},
-                "capabilities": {"experimentalApi": True},
-            },
-        )
-        send({"method": "initialized"})
-        params = {"threadSource": "user", "ephemeral": False, "historyMode": "paginated"}
-        if project_id is not None:
-            params.update(cwd=project, projectId=project_id)
-        if model or effort:
-            catalog = model_choices(rpc)
-        if model:
-            check_selection(catalog, model, effort)
-            params.update(model=model, allowProviderModelFallback=False)
-        created = rpc("thread/start", params)
-        thread_id = created["thread"]["id"]
-        first_turn = {"threadId": thread_id, "input": [{"type": "text", "text": message}]}
-        if effort:
-            check_selection(catalog, created["model"], effort)
-            first_turn["effort"] = effort
-        turn = rpc("turn/start", first_turn)
-        warning = set_chat_title(rpc, thread_id, title)
-        receipt = {
-            "id": thread_id,
-            "project": project,
-            "project_id": project_id,
-            "cwd": created["thread"].get("cwd") or cwd,
-            "model": created.get("model"),
-            "requested_effort": effort,
-            "turn_id": turn["turn"]["id"],
-            "status": "started",
-        }
-        if warning:
-            receipt.update(requested_title=title, warning=warning)
+        server.rpc("initialize", {
+            "clientInfo": {"name": "antigravity_codex_chat", "version": "1.4.0"},
+            "capabilities": {"experimentalApi": True},
+        })
+        server.send({"method": "initialized"})
+        if thread_id:
+            receipt = wake(server, thread_id, submission_id)
         else:
-            receipt["title"] = title
-        print(json.dumps(receipt), flush=True)
-        reported = True
+            receipt = create(server, cwd, project, **kwargs)
         timer.cancel()
-        while turn["turn"]["id"] not in completed:
-            receive()
+        reported = True
+        try:
+            print(json.dumps(receipt), flush=True)
+        except OSError:
+            pass
+        if receipt["status"] == "started" or server.active:
+            serve_turns(server, receipt.get("turn_id") or server.active, control)
     except Exception as exc:
         if not reported:
-            print(
-                json.dumps(
-                    {
-                        "id": thread_id,
-                        "error": str(exc),
-                        "retry": "先检查项目聊天列表，避免重复创建。",
-                    }
-                ),
-                flush=True,
-            )
+            print(json.dumps({"id": server.thread_id, "error": str(exc),
+                              "retry": "Check the chat before retrying."}), flush=True)
     finally:
         timer.cancel()
-        server.stdin.close()
-        try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
+        server.close()
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--worker"]:
-        worker(*json.loads(sys.stdin.buffer.readline()))
+        # The command pipe may still be open when the final turn completes.
+        control = os.fdopen(os.dup(sys.stdin.fileno()), "rb")
+        worker(control, **json.loads(control.readline()))
     else:
         p = argparse.ArgumentParser()
         scope = p.add_mutually_exclusive_group()
